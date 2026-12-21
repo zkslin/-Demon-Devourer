@@ -1,0 +1,6 @@
+{
+  "name": "暗黑奇幻：地牢与恶魔 · Dungeon & Demons",
+  "description": "一款以精准近战为核心，通过三源力量改变角色形态、攻击规则和战斗决策，在随机地牢中构建独特战斗流派的单人暗黑奇幻2D像素动作肉鸽 RPG。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
