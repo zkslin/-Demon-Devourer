@@ -321,6 +321,9 @@ export class GameEngine {
   // Juice & Simulation Timing
   public time = 0;
   public hitstopTimer = 0;
+  public hitstopClock = 0;
+  private hitstopTailTimer = 0;
+  private hitstopTailDuration = 0;
   public shakeIntensity = 0;
   private shakeTimer = 0;
   private shakeMaxTimer = 0.08;
@@ -503,6 +506,9 @@ export class GameEngine {
     this.groundCracks = [];
     this.lootDrops = [];
     this.hitstopTimer = 0;
+    this.hitstopClock = 0;
+    this.hitstopTailTimer = 0;
+    this.hitstopTailDuration = 0;
     this.attackHeld = false;
     this.resetCameraEffects();
     this.roomIndex = 0;
@@ -2691,25 +2697,37 @@ export class GameEngine {
       this.closeupCooldown = Math.max(0, this.closeupCooldown - dt);
     }
 
-    // Hitstop freeze (30-115ms impact weight)
+    // Tiered hitstop freeze with micro-jitter clock & smooth ease-out time-dilation tail
     if (this.hitstopTimer > 0) {
       this.hitstopTimer -= dt;
+      this.hitstopClock += dt;
       this.updateCameraAndShake(dt, true);
-      this.updateParticles(dt * 0.2);
+      this.updateParticles(dt * 0.16);
       return;
+    }
+
+    let simDt = dt;
+    if (this.hitstopTailTimer > 0 && this.hitstopTailDuration > 0) {
+      this.hitstopTailTimer = Math.max(0, this.hitstopTailTimer - dt);
+      const elapsedTail = 1 - this.hitstopTailTimer / this.hitstopTailDuration;
+      const easeOut = 0.28 + 0.72 * elapsedTail * elapsedTail;
+      simDt = dt * easeOut;
+      if (this.hitstopTailTimer <= 0) {
+        this.hitstopTailDuration = 0;
+      }
     }
 
     this.updateCameraAndShake(dt, false);
 
-    this.updatePlayer(dt);
-    this.updateDelayedShockwaves(dt);
-    this.updateEnemies(dt);
-    this.updateProjectiles(dt);
-    this.updateParticles(dt);
-    this.updateFloatingTexts(dt);
-    this.updateSlashArcs(dt);
-    this.updateLootDrops(dt);
-    this.checkRoomClearAndPortals(dt);
+    this.updatePlayer(simDt);
+    this.updateDelayedShockwaves(simDt);
+    this.updateEnemies(simDt);
+    this.updateProjectiles(simDt);
+    this.updateParticles(simDt);
+    this.updateFloatingTexts(simDt);
+    this.updateSlashArcs(simDt);
+    this.updateLootDrops(simDt);
+    this.checkRoomClearAndPortals(simDt);
 
     // Sync HUD at ~20Hz so React state never bottlenecks the 60fps canvas loop
     this.hudSyncAccumulator += dt;
@@ -2724,6 +2742,49 @@ export class GameEngine {
     p.animTime += dt;
 
     if (p.hitFlash > 0) p.hitFlash = Math.max(0, p.hitFlash - dt * 5);
+    if (p.hitJitterTimer && p.hitJitterTimer > 0) {
+      p.hitJitterTimer = Math.max(0, p.hitJitterTimer - dt);
+    }
+    if (p.recoilSkidTimer && p.recoilSkidTimer > 0) {
+      p.recoilSkidTimer = Math.max(0, p.recoilSkidTimer - dt);
+      const rSpd = Math.hypot(p.recoilVx ?? 0, p.recoilVy ?? 0);
+      if (rSpd > 48 && Math.random() < dt * 28) {
+        const isCrypt = DUNGEON_ROOMS[this.roomIndex]?.theme === 'crypt';
+        const life = 0.26 + Math.random() * 0.14;
+        this.particles.push({
+          x: p.x + (Math.random() - 0.5) * 8,
+          y: p.y + p.radius * 0.45 + (Math.random() - 0.5) * 4,
+          vx: -(p.recoilVx ?? 0) * 0.12 + (Math.random() - 0.5) * 18,
+          vy: -(p.recoilVy ?? 0) * 0.12 + (Math.random() - 0.5) * 10,
+          size: 3.4 + Math.random() * 3.0,
+          growRate: 15,
+          color: isCrypt ? '#8a82a2' : '#baa991',
+          alpha: 0.36,
+          life,
+          maxLife: life,
+          kind: 'dust',
+        });
+      }
+      if (rSpd > 95 && Math.random() < dt * 16) {
+        const dir = Math.atan2(-(p.recoilVy ?? 0), -(p.recoilVx ?? 0)) + (Math.random() - 0.5) * 0.8;
+        const life = 0.14 + Math.random() * 0.1;
+        this.particles.push({
+          x: p.x + (Math.random() - 0.5) * 6,
+          y: p.y + p.radius * 0.5,
+          vx: Math.cos(dir) * (45 + Math.random() * 65),
+          vy: Math.sin(dir) * (32 + Math.random() * 48),
+          z: 1.5,
+          vz: 38 + Math.random() * 45,
+          gravity: 420,
+          size: 1.6 + Math.random() * 1.1,
+          color: Math.random() < 0.5 ? '#fde047' : '#fb923c',
+          alpha: 1,
+          life,
+          maxLife: life,
+          kind: 'spark_streak',
+        });
+      }
+    }
     if (p.dodgeCooldown > 0) p.dodgeCooldown = Math.max(0, p.dodgeCooldown - dt);
     if (p.heavyCooldown > 0) p.heavyCooldown = Math.max(0, p.heavyCooldown - dt);
     if (p.skillECooldown > 0) p.skillECooldown = Math.max(0, p.skillECooldown - dt);
@@ -2974,6 +3035,17 @@ export class GameEngine {
 
     p.x += p.vx * dt;
     p.y += p.vy * dt;
+    if (p.recoilVx || p.recoilVy) {
+      p.x += (p.recoilVx ?? 0) * dt;
+      p.y += (p.recoilVy ?? 0) * dt;
+      const damp = Math.pow(0.018, dt);
+      p.recoilVx = (p.recoilVx ?? 0) * damp;
+      p.recoilVy = (p.recoilVy ?? 0) * damp;
+      if (Math.hypot(p.recoilVx, p.recoilVy) < 3) {
+        p.recoilVx = 0;
+        p.recoilVy = 0;
+      }
+    }
     this.constrainToArena(p);
   }
 
@@ -3040,7 +3112,7 @@ export class GameEngine {
     const p = this.player;
     const halfArc = ((atk.arcDeg * Math.PI) / 180) / 2;
     let hitAny = false;
-
+    let hitEliteOrBoss = false;
     for (const enemy of this.enemies) {
       if (enemy.state === 'dead') continue;
       // Independent attack window ID check: never hit the same target twice in one swing (GDD 4.2)
@@ -3061,15 +3133,21 @@ export class GameEngine {
         enemy.lastHitAttackIds.shift();
       }
       hitAny = true;
+      if (enemy.isElite || enemy.isBoss) hitEliteOrBoss = true;
       this.applyPlayerHitToEnemy(enemy, atk, angToEnemy);
     }
 
     if (hitAny) {
       const isBig = Boolean(atk.isHeavy || atk.step === 'L3');
-      if (this.settings.hitstopEnabled) {
-        this.hitstopTimer = Math.max(this.hitstopTimer, isBig ? 0.075 : 0.04);
+      if (hitEliteOrBoss) {
+        this.triggerHitstop(isBig ? 0.092 : 0.058, isBig ? 0.08 : 0.052);
+      } else {
+        this.triggerHitstop(isBig ? 0.072 : 0.042, isBig ? 0.055 : 0);
       }
-      this.triggerTimedShake(isBig ? 10 : 4, isBig ? 0.15 : 0.08);
+      this.triggerTimedShake(
+        hitEliteOrBoss ? (isBig ? 12 : 6.2) : isBig ? 10 : 4,
+        hitEliteOrBoss ? (isBig ? 0.17 : 0.1) : isBig ? 0.15 : 0.08
+      );
 
       if (p.upgrades.includes('relic_iron_ring') && atk.isHeavy) {
         p.ironGuardTimer = 1.8;
@@ -3491,12 +3569,24 @@ export class GameEngine {
     }
   }
 
+  private triggerHitstop(duration: number, tailDuration = 0) {
+    if (!this.settings.hitstopEnabled) return;
+    if (duration > this.hitstopTimer) {
+      this.hitstopTimer = duration;
+    }
+    if (tailDuration > this.hitstopTailTimer) {
+      this.hitstopTailTimer = tailDuration;
+      this.hitstopTailDuration = Math.max(this.hitstopTailDuration, tailDuration);
+    }
+  }
+
   private triggerCloseupImpact(
     hitX: number,
     hitY: number,
     hitAngle: number,
     kind: 'crit' | 'break',
-    attackId: number
+    attackId: number,
+    isHeavyTarget = false
   ) {
     const isBreak = kind === 'break';
     // Merge multiple hits in the same swing, allowing upgrade from crit -> break
@@ -3511,15 +3601,20 @@ export class GameEngine {
 
     // Strong directional recoil shake always fires (scaled by reduceShake)
     this.dirShakeAngle = hitAngle;
-    const targetAmp = isBreak ? 14.5 : 11.5;
+    const targetAmp = isBreak ? (isHeavyTarget ? 16.5 : 14.5) : isHeavyTarget ? 13.2 : 11.5;
     this.dirShakeAmp = Math.max(this.dirShakeAmp, targetAmp);
     this.dirShakeTime = 0;
 
-    // Weighty hitstop synchronized with impact frame
-    if (this.settings.hitstopEnabled) {
-      const stopDur = isBreak ? 0.115 : 0.095;
-      this.hitstopTimer = Math.max(this.hitstopTimer, stopDur);
-    }
+    // Weighty tiered hitstop synchronized with impact frame + smooth ease-out tail
+    const stopDur = isBreak
+      ? isHeavyTarget
+        ? 0.136
+        : 0.115
+      : isHeavyTarget
+        ? 0.112
+        : 0.095;
+    const tailDur = isBreak ? (isHeavyTarget ? 0.1 : 0.075) : isHeavyTarget ? 0.08 : 0.055;
+    this.triggerHitstop(stopDur, tailDur);
 
     // Golden cross-flare & expanding impact ring (skipped on reduceFlash)
     if (!this.settings.reduceFlash) {
@@ -3622,9 +3717,10 @@ export class GameEngine {
     }
 
     // Trigger precision melee crit or stagger-break close-up & directional shake
+    const isHeavyDemon = enemy.isElite || enemy.isBoss;
     const triggerCloseup = didBreak || (isCrit && attackId > 0);
     if (triggerCloseup) {
-      this.triggerCloseupImpact(enemy.x, enemy.y, slamAngle, didBreak ? 'break' : 'crit', attackId);
+      this.triggerCloseupImpact(enemy.x, enemy.y, slamAngle, didBreak ? 'break' : 'crit', attackId, isHeavyDemon);
     } else {
       const hitStep =
         attackId > 0
@@ -3640,8 +3736,34 @@ export class GameEngine {
       );
     }
 
-    if (isCrit && this.settings.hitstopEnabled && attackId > 0) {
-      this.hitstopTimer = Math.max(this.hitstopTimer, 0.075);
+    // Kinetic hit-jitter & directional knockback skid trail on direct melee impacts
+    if (attackId > 0) {
+      enemy.hitJitterAngle = slamAngle;
+      enemy.hitJitterTimer = didBreak ? 0.19 : isHeavyDemon ? (isCrit || isHeavy ? 0.16 : 0.12) : 0.095;
+      enemy.hitJitterAmp = didBreak ? 5.6 : isHeavyDemon ? (isCrit ? 4.8 : isHeavy ? 4.2 : 3.2) : isHeavy ? 3.2 : 2.3;
+      if (isHeavyDemon || isHeavy || isCrit || didBreak) {
+        enemy.knockbackSkidTimer = Math.max(
+          enemy.knockbackSkidTimer ?? 0,
+          didBreak ? 0.56 : isHeavyDemon ? 0.36 : 0.24
+        );
+      }
+      // Subtle clash contact point between player blade and demon body
+      const contactX = enemy.x - Math.cos(hitAngle) * enemy.radius * 0.58;
+      const contactY = enemy.y - Math.sin(hitAngle) * enemy.radius * 0.42;
+      if (isHeavyDemon || isHeavy || isCrit || didBreak) {
+        this.spawnKnockbackImpactVfx(
+          contactX,
+          contactY,
+          slamAngle,
+          didBreak ? 1.38 : isHeavyDemon ? (isCrit ? 1.26 : isHeavy ? 1.15 : 0.92) : isCrit ? 1.05 : 0.85,
+          isHeavyDemon ? 'elite' : 'normal',
+          isCrit || didBreak
+        );
+      }
+    }
+
+    if (isCrit && attackId > 0) {
+      this.triggerHitstop(isHeavyDemon ? 0.105 : 0.075, isHeavyDemon ? 0.075 : 0.045);
     }
     this.spawnBurst(
       enemy.x,
@@ -3963,6 +4085,9 @@ export class GameEngine {
       if (e.state === 'dead') continue;
       e.animTime += dt;
       if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
+      if (e.hitJitterTimer && e.hitJitterTimer > 0) {
+        e.hitJitterTimer = Math.max(0, e.hitJitterTimer - dt);
+      }
       if (e.squash > 0) e.squash = Math.max(0, e.squash - dt);
       if (e.attackCooldown > 0) {
         const frenziedCdMult = this.hasAbyssPact('frenzied_blood') ? 1.2 : 1.0;
@@ -4055,24 +4180,51 @@ export class GameEngine {
       const dist = Math.hypot(dx, dy);
       const angleToPlayer = Math.atan2(dy, dx);
 
-      if (e.breakKnockbackTimer > 0) {
-        e.breakKnockbackTimer = Math.max(0, e.breakKnockbackTimer - dt);
-        if (Math.hypot(e.vx, e.vy) > 65 && Math.random() < dt * 22) {
+      if (e.breakKnockbackTimer > 0 || (e.knockbackSkidTimer && e.knockbackSkidTimer > 0)) {
+        if (e.breakKnockbackTimer > 0) {
+          e.breakKnockbackTimer = Math.max(0, e.breakKnockbackTimer - dt);
+        }
+        if (e.knockbackSkidTimer && e.knockbackSkidTimer > 0) {
+          e.knockbackSkidTimer = Math.max(0, e.knockbackSkidTimer - dt);
+        }
+        const slideSpeed = Math.hypot(e.vx, e.vy);
+        if (slideSpeed > 52 && Math.random() < dt * (e.isElite || e.isBoss ? 30 : 22)) {
           const isCrypt = DUNGEON_ROOMS[this.roomIndex]?.theme === 'crypt';
-          const dustColor = isCrypt ? '#8a82a2' : '#baa991';
-          const life = 0.3 + Math.random() * 0.16;
+          const isHeavySkid = e.isElite || e.isBoss;
+          const dustColor = isHeavySkid ? (isCrypt ? '#9d8fb8' : '#d2b89a') : isCrypt ? '#8a82a2' : '#baa991';
+          const life = (isHeavySkid ? 0.34 : 0.28) + Math.random() * 0.16;
           this.particles.push({
-            x: e.x + (Math.random() - 0.5) * 10,
-            y: e.y + (Math.random() - 0.5) * 6,
-            vx: -e.vx * 0.08 + (Math.random() - 0.5) * 14,
-            vy: -e.vy * 0.08 + (Math.random() - 0.5) * 10,
-            size: 4 + Math.random() * 3.5,
-            growRate: 14,
+            x: e.x + (Math.random() - 0.5) * e.radius * 0.85,
+            y: e.y + e.radius * 0.42 + (Math.random() - 0.5) * 5,
+            vx: -e.vx * 0.12 + (Math.random() - 0.5) * 20,
+            vy: -e.vy * 0.1 + (Math.random() - 0.5) * 12,
+            size: (isHeavySkid ? 4.8 : 3.8) + Math.random() * 3.5,
+            growRate: isHeavySkid ? 18 : 14,
             color: dustColor,
-            alpha: isCrypt ? 0.3 : 0.34,
+            alpha: isHeavySkid ? 0.44 : isCrypt ? 0.3 : 0.34,
             life,
             maxLife: life,
             kind: 'dust',
+          });
+        }
+        // Metallic stone-scrape sparks flying behind sliding heavy elites / bosses
+        if ((e.isElite || e.isBoss) && slideSpeed > 95 && Math.random() < dt * 20) {
+          const backAng = Math.atan2(-e.vy, -e.vx) + (Math.random() - 0.5) * 0.9;
+          const life = 0.15 + Math.random() * 0.12;
+          this.particles.push({
+            x: e.x + (Math.random() - 0.5) * e.radius * 0.7,
+            y: e.y + e.radius * 0.5,
+            vx: Math.cos(backAng) * (55 + Math.random() * 80),
+            vy: Math.sin(backAng) * (40 + Math.random() * 55),
+            z: 2,
+            vz: 45 + Math.random() * 55,
+            gravity: 440,
+            size: 1.6 + Math.random() * 1.4,
+            color: Math.random() < 0.45 ? '#FFE45E' : '#FF5400',
+            alpha: 1,
+            life,
+            maxLife: life,
+            kind: 'spark_streak',
           });
         }
       }
@@ -4644,7 +4796,13 @@ export class GameEngine {
         this.constrainToArena(p);
         this.triggerTimedShake(8, 0.16);
         this.addFloatingText(p.x, p.y - 26, '被锁链钩中!', '#ef4444', 10, true);
-        this.damagePlayer(16, `${e.name} · 锁链钩爪`);
+        this.damagePlayer(16, `${e.name} · 锁链钩爪`, {
+          hitAngle: Math.atan2(p.y - e.y, p.x - e.x),
+          isElite: e.isElite,
+          isBoss: e.isBoss,
+          isMelee: true,
+          knockback: 115,
+        });
         e.state = 'recovery';
         e.stateDuration = 0.35;
         e.stateTimer = 0.35;
@@ -4674,7 +4832,13 @@ export class GameEngine {
           this.recordStat('totalPerfectDodges', 1);
           this.addFloatingText(p.x, p.y - 24, '极限闪避!', '#bae6fd', 10, true);
         } else {
-          this.damagePlayer(35, `${e.name} · 魔魂吞噬`);
+          this.damagePlayer(35, `${e.name} · 魔魂吞噬`, {
+            hitAngle: Math.atan2(p.y - e.y, p.x - e.x),
+            isElite: e.isElite,
+            isBoss: e.isBoss,
+            isMelee: true,
+            knockback: 265,
+          });
           this.addCurse(20);
           this.addFloatingText(p.x, p.y - 38, '腐蚀 +20!', '#f43f5e', 10, true);
         }
@@ -4848,10 +5012,20 @@ export class GameEngine {
                           ? '深渊诅咒'
                           : '近战斩击';
 
-    this.damagePlayer(baseDmg, `${e.name} · ${moveLabel}`);
+    this.damagePlayer(baseDmg, `${e.name} · ${moveLabel}`, {
+      hitAngle: Math.atan2(p.y - e.y, p.x - e.x),
+      isElite: e.isElite,
+      isBoss: e.isBoss,
+      isMelee: true,
+      knockback: e.isBoss ? 225 : e.isElite ? 175 : e.kind === 'butcher' || e.kind === 'iron_shield' ? 145 : 95,
+    });
   }
 
-  private damagePlayer(rawAmount: number, sourceLabel: string) {
+  private damagePlayer(
+    rawAmount: number,
+    sourceLabel: string,
+    hitCtx?: { hitAngle?: number; isElite?: boolean; isBoss?: boolean; isMelee?: boolean; knockback?: number }
+  ) {
     const p = this.player;
     if (p.invulnTimer > 0 || p.actionState === 'dead') return;
 
@@ -4895,9 +5069,34 @@ export class GameEngine {
     p.invulnTimer = 0.48;
     if (finalDmg > 0) this.addDemonGauge(10);
     soundEngine.playPlayerHurt();
-    this.shakeIntensity = Math.max(this.shakeIntensity, 6.5);
-    if (this.settings.hitstopEnabled) {
-      this.hitstopTimer = Math.max(this.hitstopTimer, 0.045);
+    const isHeavyEnemyHit = Boolean(hitCtx?.isElite || hitCtx?.isBoss);
+    const hitAngle = hitCtx?.hitAngle ?? Math.PI;
+    this.shakeIntensity = Math.max(this.shakeIntensity, isHeavyEnemyHit ? 9.5 : 6.5);
+    if (hitCtx?.isMelee) {
+      this.dirShakeAngle = hitAngle;
+      this.dirShakeAmp = Math.max(this.dirShakeAmp, hitCtx.isBoss ? 12.5 : hitCtx.isElite ? 9.5 : 5.5);
+      this.dirShakeTime = 0;
+      p.hitJitterAngle = hitAngle;
+      p.hitJitterTimer = isHeavyEnemyHit ? 0.145 : 0.095;
+      p.hitJitterAmp = hitCtx.isBoss ? 4.4 : hitCtx.isElite ? 3.6 : 2.2;
+      const kb = hitCtx.knockback ?? (isHeavyEnemyHit ? 165 : 90);
+      p.recoilVx = Math.cos(hitAngle) * kb;
+      p.recoilVy = Math.sin(hitAngle) * kb;
+      p.recoilSkidTimer = isHeavyEnemyHit ? 0.34 : 0.18;
+      this.triggerHitstop(
+        hitCtx.isBoss ? 0.094 : hitCtx.isElite ? 0.078 : 0.048,
+        hitCtx.isBoss ? 0.08 : hitCtx.isElite ? 0.06 : 0
+      );
+      this.spawnKnockbackImpactVfx(
+        p.x - Math.cos(hitAngle) * p.radius * 0.55,
+        p.y - Math.sin(hitAngle) * p.radius * 0.4,
+        hitAngle,
+        hitCtx.isBoss ? 1.28 : hitCtx.isElite ? 1.12 : 0.85,
+        isHeavyEnemyHit ? 'elite_hit_player' : 'normal',
+        isHeavyEnemyHit
+      );
+    } else {
+      this.triggerHitstop(0.045, 0);
     }
 
     // BLD_05 Blood Debt (OnDamaged): apply 3 bleed stacks nearby & gain 15 shield (3s)
@@ -4913,7 +5112,7 @@ export class GameEngine {
       this.addFloatingText(p.x, p.y - 40, `血债护盾 +${shieldAmt}`, '#f87171', 10, true);
     }
 
-    this.spawnBurst(p.x, p.y, '#ef4444', 12, 95);
+    this.spawnBurst(p.x, p.y, '#ef4444', isHeavyEnemyHit ? 16 : 12, isHeavyEnemyHit ? 130 : 95);
     if (finalDmg > 0) {
       this.addFloatingText(p.x, p.y - 28, `-${finalDmg}`, '#ff948d', 14, true);
     }
@@ -5308,6 +5507,127 @@ export class GameEngine {
     }
   }
 
+  private spawnKnockbackImpactVfx(
+    x: number,
+    y: number,
+    hitAngle: number,
+    scale = 1,
+    mode: 'normal' | 'elite' | 'elite_hit_player' = 'normal',
+    isMajor = false
+  ) {
+    const isEliteStyle = mode !== 'normal';
+    const isPlayerStruck = mode === 'elite_hit_player';
+    const isCrypt = DUNGEON_ROOMS[this.roomIndex]?.theme === 'crypt';
+
+    // 1. Expanding kinetic clash ring at exact blade/armor contact point
+    const ringLife = isMajor ? 0.24 : 0.18;
+    this.particles.push({
+      x,
+      y,
+      vx: Math.cos(hitAngle) * 18,
+      vy: Math.sin(hitAngle) * 12,
+      size: (isEliteStyle ? 11 : 8.5) * scale,
+      growRate: (isMajor ? 165 : 125) * scale,
+      rot: hitAngle,
+      color: isPlayerStruck ? '#FF1E42' : isMajor ? '#FFE45E' : isEliteStyle ? '#FF5400' : '#f8fafc',
+      alpha: isMajor ? 0.95 : 0.75,
+      life: ringLife,
+      maxLife: ringLife,
+      kind: 'impact_ring',
+    });
+
+    // 2. Sharp velocity-aligned metallic clash spark needles (tangent + knockback cone)
+    const sparkCount = Math.round((isEliteStyle ? (isMajor ? 14 : 10) : 6) * Math.min(1.25, scale));
+    for (let i = 0; i < sparkCount; i++) {
+      // Mix forward knockback sparks with wide perpendicular weapon-clash tangent sparks
+      const isTangent = i < sparkCount * 0.42;
+      const baseAng = isTangent
+        ? hitAngle + (i % 2 === 0 ? Math.PI * 0.5 : -Math.PI * 0.5) + (Math.random() - 0.5) * 0.52
+        : hitAngle + (Math.random() - 0.5) * 1.1;
+      const spd = (isTangent ? 145 + Math.random() * 140 : 115 + Math.random() * 165) * scale;
+      const life = 0.22 + Math.random() * 0.18;
+      this.particles.push({
+        x: x + (Math.random() - 0.5) * 5,
+        y: y + (Math.random() - 0.5) * 4,
+        vx: Math.cos(baseAng) * spd,
+        vy: Math.sin(baseAng) * spd * 0.82,
+        z: 5 + Math.random() * 6,
+        vz: (65 + Math.random() * 88) * scale,
+        gravity: 460,
+        size: (1.7 + Math.random() * 1.8) * Math.min(1.2, scale),
+        color: isPlayerStruck
+          ? i % 3 === 0
+            ? '#FFE45E'
+            : '#FF1E42'
+          : i % 3 === 0
+            ? '#FFFBEB'
+            : i % 3 === 1
+              ? '#FFE45E'
+              : '#FF5400',
+        alpha: 1,
+        life,
+        maxLife: life,
+        kind: 'spark_streak',
+      });
+    }
+
+    // 3. Directional low-lying floor dust plume kicked opposite the knockback impact
+    const dustCount = isEliteStyle ? (isMajor ? 7 : 5) : 3;
+    const dustColor = isEliteStyle
+      ? isCrypt
+        ? '#9d8fb8'
+        : '#d2b89a'
+      : isCrypt
+        ? '#8a82a2'
+        : '#baa991';
+    for (let i = 0; i < dustCount; i++) {
+      const ang = hitAngle + Math.PI + (Math.random() - 0.5) * 1.35;
+      const spd = (32 + Math.random() * 62) * scale;
+      const life = 0.34 + Math.random() * 0.2;
+      this.particles.push({
+        x: x + Math.cos(hitAngle) * (Math.random() * 6),
+        y: y + 8 + (Math.random() - 0.5) * 6,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd * 0.72,
+        size: (4.2 + Math.random() * 4.2) * scale,
+        growRate: 18 + Math.random() * 12,
+        color: dustColor,
+        alpha: isEliteStyle ? 0.42 : 0.3,
+        life,
+        maxLife: life,
+        kind: 'dust',
+      });
+    }
+
+    // 4. Micro bouncing obsidian / iron armor chips on elite & boss melee collisions
+    if (isEliteStyle) {
+      const chipCount = isMajor ? 6 : 4;
+      const chipPalette = ['#27242e', '#4c4654', '#8c6d46', '#7f1d1d'];
+      for (let i = 0; i < chipCount; i++) {
+        const ang = hitAngle + (Math.random() - 0.5) * 1.85;
+        const spd = (90 + Math.random() * 115) * scale;
+        const life = 0.38 + Math.random() * 0.24;
+        this.particles.push({
+          x,
+          y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd * 0.78,
+          z: 6 + Math.random() * 6,
+          vz: (88 + Math.random() * 98) * scale,
+          gravity: 500,
+          rot: Math.random() * Math.PI * 2,
+          vrot: (Math.random() - 0.5) * 22,
+          size: (1.5 + Math.random() * 1.6) * Math.min(1.2, scale),
+          color: chipPalette[i % chipPalette.length],
+          alpha: 1,
+          life,
+          maxLife: life,
+          kind: 'debris',
+        });
+      }
+    }
+  }
+
   private spawnGroundSlamVfx(
     x: number,
     y: number,
@@ -5496,6 +5816,28 @@ export class GameEngine {
         pt.life -= dt;
         const ratio = Math.max(0, pt.life / pt.maxLife);
         pt.alpha = ratio < 0.32 ? ratio / 0.32 : 0.95;
+      } else if (pt.kind === 'spark_streak') {
+        const g = pt.gravity ?? 460;
+        pt.vz = (pt.vz ?? 0) - g * dt;
+        pt.z = (pt.z ?? 0) + pt.vz * dt;
+        if (pt.z <= 0) {
+          pt.z = 0;
+          pt.vz = -pt.vz * 0.38;
+          pt.vx *= 0.72;
+          pt.vy *= 0.72;
+        } else {
+          pt.vx *= Math.pow(0.42, dt);
+          pt.vy *= Math.pow(0.42, dt);
+        }
+        pt.life -= dt;
+        pt.alpha = Math.max(0, pt.life / pt.maxLife);
+      } else if (pt.kind === 'impact_ring') {
+        pt.vx *= Math.pow(0.08, dt);
+        pt.vy *= Math.pow(0.08, dt);
+        pt.size += (pt.growRate ?? 140) * dt;
+        pt.life -= dt;
+        const ratio = Math.max(0, pt.life / pt.maxLife);
+        pt.alpha = Math.pow(ratio, 0.8);
       } else {
         pt.vx *= Math.pow(0.15, dt);
         pt.vy *= Math.pow(0.15, dt);

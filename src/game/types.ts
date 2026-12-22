@@ -403,6 +403,10 @@ export interface EnemyEntity {
   bossChainTimer?: number;
   bossChainEndX?: number;
   bossChainEndY?: number;
+  hitJitterTimer?: number;
+  hitJitterAngle?: number;
+  hitJitterAmp?: number;
+  knockbackSkidTimer?: number;
 }
 
 export interface Particle {
@@ -416,7 +420,7 @@ export interface Particle {
   life: number;
   maxLife: number;
   gravity?: number;
-  kind?: 'glow' | 'debris' | 'dust' | 'blood_drop';
+  kind?: 'glow' | 'debris' | 'dust' | 'blood_drop' | 'spark_streak' | 'impact_ring';
   z?: number;
   vz?: number;
   rot?: number;
@@ -585,6 +589,12 @@ export interface PlayerState {
   dashHitEnemyIds: number[]; // CRS_05 dash-through deduplication
   ironGuardTimer: number;
   hitFlash: number;
+  recoilVx?: number;
+  recoilVy?: number;
+  recoilSkidTimer?: number;
+  hitJitterTimer?: number;
+  hitJitterAngle?: number;
+  hitJitterAmp?: number;
   animTime: number;
   walkCycle: number;
   soulsEarned: number;

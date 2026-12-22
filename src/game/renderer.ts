@@ -1,6 +1,5 @@
 import { ARENA_BOUNDS, DUNGEON_ROOMS, ELEMENT_INFO, LOGICAL_HEIGHT, LOGICAL_WIDTH, RARITY_META } from './data';
 import { GameEngine } from './engine';
-import { DEATH_COLS, HeroPoseDir, spriteBank } from './sprites';
 import { CritFlashEffect, EnemyEntity, FloatingText, LootDrop, PowerForm, TelegraphZone } from './types';
 
 // Cached HD-2D procedural stone arena textures (1280x720) per theme for 60fps performance
@@ -459,16 +458,31 @@ export function renderGame(ctx: CanvasRenderingContext2D, engine: GameEngine, sc
     if (item.kind === 'pillar') {
       drawPillar(ctx, item.x, item.y, item.r, isCrypt);
     } else if (item.kind === 'enemy') {
-      drawEnemy(ctx, item.enemy, engine.settings.reduceFlash);
+      drawEnemy(
+        ctx,
+        item.enemy,
+        engine.settings.reduceFlash,
+        engine.hitstopClock + engine.time,
+        engine.settings.reduceShake
+      );
     } else {
       const p = engine.player;
       const flash = p.hitFlash > 0 && !engine.settings.reduceFlash;
       const swingProg =
         p.actionDuration > 0 ? Math.max(0, Math.min(1, 1 - p.actionTimer / p.actionDuration)) : 0;
+      let pJitX = 0;
+      let pJitY = 0;
+      if (p.hitJitterTimer && p.hitJitterTimer > 0 && !engine.settings.reduceShake) {
+        const amp = (p.hitJitterAmp ?? 2.6) * Math.min(1, p.hitJitterTimer / 0.12);
+        const osc = Math.sin((engine.hitstopClock + engine.time) * 145);
+        const ang = p.hitJitterAngle ?? 0;
+        pJitX = Math.cos(ang) * osc * amp;
+        pJitY = Math.sin(ang) * osc * amp * 0.72;
+      }
       drawPlayerSprite(
         ctx,
-        p.x,
-        p.y,
+        p.x + pJitX,
+        p.y + pJitY,
         p.form,
         p.facing,
         p.actionState,
@@ -674,6 +688,82 @@ export function renderGame(ctx: CanvasRenderingContext2D, engine: GameEngine, sc
         ctx.beginPath();
         ctx.ellipse(0, 0, s * 1.05, s * 0.56, 0, 0, Math.PI * 2);
         ctx.fill();
+      }
+      ctx.restore();
+      continue;
+    }
+
+    if (pt.kind === 'spark_streak') {
+      const z = pt.z ?? 0;
+      const s = pt.size;
+      const vyEff = pt.vy - (pt.vz ?? 0) * 0.45;
+      const spd = Math.hypot(pt.vx, vyEff);
+      const dir = Math.atan2(vyEff, pt.vx);
+      const len = Math.max(s * 2.2, Math.min(15, spd * 0.052 + s * 1.8));
+      ctx.save();
+      ctx.translate(pt.x, pt.y - z);
+      ctx.rotate(dir);
+
+      // Subtle dark-ink contrast silhouette so sparks stay razor-sharp over bright slashes
+      ctx.globalAlpha = pt.alpha * 0.55;
+      ctx.strokeStyle = '#0B0A0D';
+      ctx.lineWidth = s * 1.4 + 1.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-len * 0.75, 0);
+      ctx.lineTo(len * 0.45, 0);
+      ctx.stroke();
+
+      // Luminous outer spark streak
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = pt.alpha;
+      ctx.strokeStyle = pt.color;
+      ctx.lineWidth = Math.max(1.1, s * 1.05);
+      ctx.beginPath();
+      ctx.moveTo(-len * 0.8, 0);
+      ctx.lineTo(len * 0.5, 0);
+      ctx.stroke();
+
+      // Hot incandescent needle core
+      ctx.strokeStyle = '#FFFDF2';
+      ctx.lineWidth = Math.max(0.6, s * 0.48);
+      ctx.beginPath();
+      ctx.moveTo(-len * 0.35, 0);
+      ctx.lineTo(len * 0.52, 0);
+      ctx.stroke();
+      ctx.restore();
+      continue;
+    }
+
+    if (pt.kind === 'impact_ring') {
+      const ratio = Math.max(0, pt.life / pt.maxLife);
+      ctx.save();
+      ctx.translate(pt.x, pt.y);
+      // Heavy dark-ink backing ring for crisp hand-drawn contrast
+      ctx.globalAlpha = pt.alpha * 0.45;
+      ctx.strokeStyle = '#0B0A0D';
+      ctx.lineWidth = Math.max(1.6, 5.2 * ratio + 1.6);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, pt.size, pt.size * 0.68, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Additive glowing kinetic shockwave ring
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = pt.alpha;
+      ctx.strokeStyle = pt.color;
+      ctx.lineWidth = Math.max(0.9, 3.6 * ratio);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, pt.size, pt.size * 0.68, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Crisp inner white-gold flash hairline during opening expansion
+      if (ratio > 0.42) {
+        ctx.globalAlpha = pt.alpha * ((ratio - 0.42) / 0.58) * 0.85;
+        ctx.strokeStyle = '#FFFDF0';
+        ctx.lineWidth = Math.max(0.6, 1.8 * ratio);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, pt.size * 0.86, pt.size * 0.58, 0, 0, Math.PI * 2);
+        ctx.stroke();
       }
       ctx.restore();
       continue;
@@ -1428,404 +1518,201 @@ function drawPlayerSprite(
     ctx.filter = 'brightness(2.8)';
   }
 
-  if (form === 'wolf') {
-    // ART-03 Wolf King HD-2D Beast Transformation
-    const stride = isMoving ? Math.sin(walkCycle) * 2.5 : 0;
-    const crouchY = actionState === 'windup' ? 2.5 : actionState === 'active' ? -1.5 : 0;
-    ctx.save();
-    ctx.scale(flipX, 1);
+  // Greybox Prototype Protagonist (no texture assets loaded or drawn)
+  const isRunning = isMoving && actionState === 'idle';
+  const isDodging = actionState === 'dodge';
+  const isDead = actionState === 'dead';
+  const isWolf = form === 'wolf';
+  const locoAngle = isDodging ? facing : moveAngle;
+  const activeAngle = isRunning || isDodging ? locoAngle : facing;
+  const stride = isRunning ? Math.sin(walkCycle) * 3.8 : 0;
+  const stepLiftA = isRunning ? Math.max(0, -Math.sin(walkCycle)) * 2.2 : 0;
+  const stepLiftB = isRunning ? Math.max(0, Math.sin(walkCycle)) * 2.2 : 0;
+  const crouchY = actionState === 'windup' ? 2.2 : actionState === 'active' ? -1.4 : isWolf ? 2.5 : 0;
 
-    // Sweeping shadowy wolf tail
-    ctx.fillStyle = '#181920';
-    ctx.beginPath();
-    ctx.moveTo(-7, -2 + bob + crouchY);
-    ctx.quadraticCurveTo(-18, -7 + bob + Math.sin(animTime * 6) * 2, -16, 4 + bob);
-    ctx.lineTo(-8, 3 + bob);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = '#09080b';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    // Articulated digitigrade hind legs
-    ctx.fillStyle = '#16171d';
-    ctx.fillRect(-7.5 - stride * 0.6, 0, 5.5, 9);
-    ctx.fillRect(2 + stride * 0.6, 0, 5.5, 9);
-    ctx.fillStyle = '#3f3f46';
-    ctx.fillRect(-7.5 - stride * 0.6, 7.5, 5.5, 2);
-    ctx.fillRect(2 + stride * 0.6, 7.5, 5.5, 2);
-
-    // Tattered crimson battle waistcloth
-    ctx.fillStyle = '#7f1d1d';
-    ctx.beginPath();
-    ctx.moveTo(-7, -2 + bob + crouchY);
-    ctx.lineTo(7, -2 + bob + crouchY);
-    ctx.lineTo(8, 5 + bob + crouchY);
-    ctx.lineTo(2, 3 + bob + crouchY);
-    ctx.lineTo(-1, 6 + bob + crouchY);
-    ctx.lineTo(-7, 4 + bob + crouchY);
-    ctx.closePath();
-    ctx.fill();
-
-    // Shaded ash-black fur torso & jagged shoulder mane
-    const furGrad = ctx.createLinearGradient(0, -18 + bob + crouchY, 0, 1 + bob + crouchY);
-    furGrad.addColorStop(0, '#3f4252');
-    furGrad.addColorStop(0.55, '#242632');
-    furGrad.addColorStop(1, '#121319');
-    ctx.fillStyle = furGrad;
-    ctx.beginPath();
-    ctx.moveTo(-12, -14 + bob + crouchY);
-    ctx.lineTo(-6, -18 + bob + crouchY);
-    ctx.lineTo(6, -18 + bob + crouchY);
-    ctx.lineTo(12, -13 + bob + crouchY);
-    ctx.lineTo(9, 0 + bob + crouchY);
-    ctx.lineTo(-9, 0 + bob + crouchY);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = '#09080b';
-    ctx.lineWidth = 1.1;
-    ctx.stroke();
-
-    // Fur chest highlight tufts
-    ctx.fillStyle = '#64697d';
-    ctx.beginPath();
-    ctx.moveTo(-4, -12 + bob + crouchY);
-    ctx.lineTo(0, -5 + bob + crouchY);
-    ctx.lineTo(5, -12 + bob + crouchY);
-    ctx.lineTo(1, -14 + bob + crouchY);
-    ctx.closePath();
-    ctx.fill();
-
-    // Antique cracked iron & tarnished gold shoulder pauldron
-    ctx.fillStyle = '#52525b';
-    ctx.beginPath();
-    ctx.moveTo(-13, -15 + bob + crouchY);
-    ctx.lineTo(-5, -18 + bob + crouchY);
-    ctx.lineTo(-4, -10 + bob + crouchY);
-    ctx.lineTo(-12, -9 + bob + crouchY);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = '#d97706';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    // Wolf Head, Pointed Ears, Snout, Fangs & Glowing Amber Eyes
-    ctx.fillStyle = '#272935';
-    ctx.beginPath();
-    ctx.moveTo(-6, -26 + bob + crouchY);
-    ctx.lineTo(5, -26 + bob + crouchY);
-    ctx.lineTo(12, -20 + bob + crouchY);
-    ctx.lineTo(12, -15 + bob + crouchY);
-    ctx.lineTo(-6, -15 + bob + crouchY);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = '#09080b';
-    ctx.stroke();
-
-    // Pointed wolf ears
-    ctx.fillStyle = '#181922';
-    ctx.beginPath();
-    ctx.moveTo(-5, -25 + bob + crouchY);
-    ctx.lineTo(-6, -32 + bob + crouchY);
-    ctx.lineTo(-1, -26 + bob + crouchY);
-    ctx.moveTo(1, -25 + bob + crouchY);
-    ctx.lineTo(2, -32 + bob + crouchY);
-    ctx.lineTo(5, -25 + bob + crouchY);
-    ctx.fill();
-
-    // Glowing eye & exposed fangs
-    ctx.fillStyle = wolfEnhanced ? '#fef08a' : '#f59e0b';
-    ctx.fillRect(3.5, -23 + bob + crouchY, 4, 2.2);
-    ctx.fillStyle = '#f8fafc';
-    ctx.beginPath();
-    ctx.moveTo(7, -15.5 + bob + crouchY);
-    ctx.lineTo(8.5, -12.5 + bob + crouchY);
-    ctx.lineTo(10, -15.5 + bob + crouchY);
-    ctx.fill();
-    ctx.restore();
-
-    // Articulated Giant Left & Right Claws animated toward aim angle
-    const clawOffset =
-      actionState === 'windup'
-        ? -0.78
-        : actionState === 'active'
-          ? (comboStep === 2 ? -1.15 : 1.15) * (0.2 + swingProg * 1.45)
-          : 0.25;
-    const drawClaw = (sideSign: number, angleOffset: number) => {
-      ctx.save();
-      ctx.rotate(facing + angleOffset);
-      ctx.fillStyle = '#272833';
-      ctx.fillRect(6, sideSign * 6 - 3.5, 11, 7);
-      ctx.strokeStyle = '#09080b';
-      ctx.lineWidth = 0.9;
-      ctx.strokeRect(6, sideSign * 6 - 3.5, 11, 7);
-
-      const bladeCol = wolfEnhanced ? '#fde047' : '#e2e8f0';
-      ctx.fillStyle = bladeCol;
-      for (const oy of [-2.8, -0.3, 2.2]) {
-        ctx.beginPath();
-        ctx.moveTo(16, sideSign * 6 + oy);
-        ctx.lineTo(25, sideSign * 6 + oy + 0.6);
-        ctx.lineTo(16, sideSign * 6 + oy + 1.5);
-        ctx.closePath();
-        ctx.fill();
-      }
-      ctx.restore();
-    };
-
-    if (actionState === 'active' && comboStep === 3) {
-      drawClaw(-1, -0.45 + swingProg * 0.95);
-      drawClaw(1, 0.45 - swingProg * 0.95);
-    } else if (actionState === 'active' && comboStep === 2) {
-      drawClaw(-1, -clawOffset);
-      drawClaw(1, 0.35);
-    } else {
-      drawClaw(1, clawOffset);
-      drawClaw(-1, -0.35);
-    }
-  } else {
-    // 8-Way Multi-Directional HD-2D Protagonist Sprite Mapping
-    // Decouple running/dodge locomotion direction (moveAngle) from mouse aim (facing) so the hero never moonwalks.
-    const isRunning = isMoving && actionState === 'idle';
-    const isDodging = actionState === 'dodge';
-    const locoAngle = isDodging ? facing : moveAngle;
-    const activeAngle = isRunning || isDodging ? locoAngle : facing;
-
-    // Exact 8 equal 45-degree compass sectors: 0=E, 1=SE, 2=S, 3=SW, 4=W, 5=NW, 6=N, 7=NE
-    const octant = ((Math.round(activeAngle / (Math.PI / 4)) % 8) + 8) % 8;
-    const cosF = Math.cos(facing);
-
-    // Authentic 8-way 17-frame death collapse spritesheet (rows ordered S, SE, E, NE, N, NW, W, SW)
-    if (actionState === 'dead') {
-      const DEATH_ROW_BY_OCTANT: Record<number, number> = {
-        0: 2, // East
-        1: 1, // South-East
-        2: 0, // South
-        3: 7, // South-West
-        4: 6, // West
-        5: 5, // North-West
-        6: 4, // North
-        7: 3, // North-East
-      };
-      const deathRow = DEATH_ROW_BY_OCTANT[octant];
-      const collapseProg = Math.min(1, swingProg / 0.72); // Collapse in ~1.19s, hold final resting frame
-      const deathFrame = Math.min(DEATH_COLS - 1, Math.floor(collapseProg * DEATH_COLS));
-      const deathImg = spriteBank.getDeathSprite(deathRow, deathFrame);
-      if (deathImg) {
-        ctx.save();
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
-        const drawSize = 60;
-        const drawTop = Math.round((-drawSize * 0.72) * 2) / 2;
-        ctx.drawImage(deathImg, -drawSize / 2, drawTop, drawSize, drawSize);
-        ctx.restore();
-        ctx.restore();
-        return;
-      }
-    }
-
-    let poseDir: HeroPoseDir = 'front';
-    let frameIdx = 0;
-    let spriteFlipX = 1;
-
-    if (isDodging) {
-      const dodgeMap: Record<number, { dir: HeroPoseDir; frame: number }> = {
-        0: { dir: 'run_side', frame: 0 },
-        1: { dir: 'run_front_right', frame: 5 },
-        2: { dir: 'run_front', frame: 1 },
-        3: { dir: 'run_front_left', frame: 4 },
-        4: { dir: 'run_side_left', frame: 2 },
-        5: { dir: 'run_back_left', frame: 4 },
-        6: { dir: 'run_back', frame: 1 },
-        7: { dir: 'run_back_right', frame: 6 },
-      };
-      const picked = dodgeMap[octant];
-      poseDir = picked.dir;
-      frameIdx = picked.frame;
-      spriteFlipX = 1;
-    } else if (isRunning) {
-      const runMap: Record<number, HeroPoseDir> = {
-        0: 'run_side',
-        1: 'run_front_right',
-        2: 'run_front',
-        3: 'run_front_left',
-        4: 'run_side_left',
-        5: 'run_back_left',
-        6: 'run_back',
-        7: 'run_back_right',
-      };
-      poseDir = runMap[octant];
-      spriteFlipX = 1; // All 8 compass directions have dedicated unflipped sprites — never flip mid-stride
-      frameIdx = ((Math.floor(walkCycle) % 8) + 8) % 8;
-    } else if (octant === 7) {
-      // North-East (Back-Right) idle & combat
-      poseDir = 'back_right';
-      spriteFlipX = 1;
-      if (actionState === 'windup') {
-        frameIdx = comboStep === 2 ? 6 : 2;
-      } else if (actionState === 'active') {
-        frameIdx = comboStep === 2 ? (swingProg < 0.55 ? 7 : 4) : swingProg < 0.62 ? 3 : 4;
-      } else if (actionState === 'recovery') {
-        frameIdx = swingProg < 0.5 ? 4 : 5;
-      } else {
-        frameIdx = 0;
-      }
-    } else if (octant === 5) {
-      // North-West (Back-Left) idle & combat
-      poseDir = 'back_left';
-      spriteFlipX = 1;
-      if (actionState === 'windup') {
-        frameIdx = 2;
-      } else if (actionState === 'active') {
-        frameIdx = swingProg < 0.55 ? 3 : 4;
-      } else if (actionState === 'recovery') {
-        frameIdx = swingProg < 0.55 ? 5 : 6;
-      } else {
-        frameIdx = 0;
-      }
-    } else if (octant === 6) {
-      // Pure North (Back-Center) idle & combat
-      poseDir = 'back';
-      spriteFlipX = cosF < 0 ? -1 : 1;
-      if (actionState === 'windup') {
-        frameIdx = 5;
-      } else if (actionState === 'active') {
-        frameIdx = swingProg < 0.34 ? 1 : swingProg < 0.7 ? 2 : 3;
-      } else if (actionState === 'recovery') {
-        frameIdx = swingProg < 0.5 ? 4 : 6;
-      } else {
-        frameIdx = 0;
-      }
-    } else if (octant === 4) {
-      // Pure West (Side-Left) idle & combat
-      poseDir = 'side_left';
-      spriteFlipX = 1;
-      if (actionState === 'windup') {
-        frameIdx = swingProg < 0.5 ? 3 : 4;
-      } else if (actionState === 'active') {
-        if (comboStep === 2) {
-          frameIdx = swingProg < 0.65 ? 14 : 15;
-        } else {
-          frameIdx = swingProg < 0.45 ? 5 : swingProg < 0.78 ? 6 : 7;
-        }
-      } else if (actionState === 'recovery') {
-        if (comboStep === 2) {
-          frameIdx = swingProg < 0.5 ? 15 : 16;
-        } else {
-          frameIdx = swingProg < 0.35 ? 8 : swingProg < 0.7 ? 9 : 10;
-        }
-      } else {
-        frameIdx = comboStep > 0 ? 13 : 11;
-      }
-    } else if (octant === 0) {
-      // Pure East (Side-Right) idle & combat
-      if (
-        (actionState === 'windup' || actionState === 'active' || actionState === 'recovery') &&
-        comboStep !== 2
-      ) {
-        poseDir = 'side';
-        spriteFlipX = 1;
-        frameIdx = actionState === 'windup' ? 0 : actionState === 'active' ? 1 : 2;
-      } else {
-        poseDir = 'side_left';
-        spriteFlipX = -1;
-        if (actionState === 'windup') {
-          frameIdx = swingProg < 0.5 ? 3 : 4;
-        } else if (actionState === 'active') {
-          frameIdx = swingProg < 0.45 ? 5 : swingProg < 0.78 ? 6 : 7;
-        } else if (actionState === 'recovery') {
-          frameIdx = swingProg < 0.35 ? 8 : swingProg < 0.7 ? 9 : 10;
-        } else {
-          frameIdx = comboStep > 0 ? 13 : 11;
-        }
-      }
-    } else if (
-      (actionState === 'windup' || actionState === 'active' || actionState === 'recovery') &&
-      comboStep !== 3 &&
-      !isHeavy
-    ) {
-      // Front & Diagonal-Front (SE/S/SW) L1/L2 Cyan-White Crescent Slash sequence
-      poseDir = 'front_slash';
-      spriteFlipX = cosF >= 0.12 ? -1 : 1;
-      if (actionState === 'windup') {
-        frameIdx = swingProg < 0.5 ? 0 : 1;
-      } else if (actionState === 'active') {
-        frameIdx = swingProg < 0.42 ? 2 : swingProg < 0.78 ? 3 : 4;
-      } else {
-        frameIdx = swingProg < 0.35 ? 5 : swingProg < 0.7 ? 6 : 7;
-      }
-    } else {
-      // Front & Diagonal-Front (SE/S/SW) idle, heavy, and L3 finisher
-      poseDir = 'front';
-      spriteFlipX = cosF < 0 ? -1 : 1;
-      if (actionState === 'windup') {
-        frameIdx = 4;
-      } else if (actionState === 'active') {
-        frameIdx = swingProg < 0.65 ? 3 : 5;
-      } else if (actionState === 'recovery') {
-        frameIdx = swingProg < 0.5 ? 6 : 7;
-      } else {
-        frameIdx = cosF < -0.28 ? 7 : 0;
-      }
-    }
-
-    const spriteImg = spriteBank.getHeroSprite(poseDir, frameIdx);
-
-    // Subtle HD-2D Form Rim Glow & Ground Facing Tick
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    const auraColor =
-      form === 'sacred'
-        ? 'rgba(250, 204, 21, 0.28)'
-        : form === 'demon'
-          ? 'rgba(239, 68, 68, 0.28)'
-          : 'rgba(245, 158, 11, 0.11)';
-    const ag = ctx.createRadialGradient(0, -10 + bob, 2, 0, -10 + bob, 25);
-    ag.addColorStop(0, auraColor);
-    ag.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = ag;
-    ctx.beginPath();
-    ctx.arc(0, -10 + bob, 25, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
+  // Subtle form accent ring so gameplay state stays readable in greybox mode
+  if (!isDead) {
     if (form === 'sacred') {
-      ctx.strokeStyle = sacredJudgment ? '#fef08a' : 'rgba(250, 204, 21, 0.8)';
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = sacredJudgment ? '#fef08a' : 'rgba(250, 204, 21, 0.72)';
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.arc(0, -22 + bob, 11, 0, Math.PI * 2);
+      ctx.arc(0, -24 + bob, 9.5, 0, Math.PI * 2);
       ctx.stroke();
     } else if (form === 'demon') {
-      ctx.strokeStyle = pactDebt ? 'rgba(239, 68, 68, 0.95)' : 'rgba(220, 38, 38, 0.55)';
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = pactDebt ? 'rgba(239, 68, 68, 0.92)' : 'rgba(220, 38, 38, 0.55)';
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.arc(0, -10 + bob, 14, 0, Math.PI * 2);
+      ctx.arc(0, -11 + bob, 14.5, 0, Math.PI * 2);
       ctx.stroke();
-    }
-
-    if (spriteImg) {
-      ctx.save();
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      ctx.scale(spriteFlipX, 1);
-      if (isDodging) {
-        // Lean slightly in dash direction horizontally
-        const leanSign = octant === 4 || octant === 3 || octant === 5 ? -1 : 1;
-        ctx.rotate(0.11 * leanSign);
-      }
-      const drawSize = 60;
-      const drawTop = Math.round((-drawSize * 0.72 + bob) * 2) / 2;
-      ctx.drawImage(spriteImg, -drawSize / 2, drawTop, drawSize, drawSize);
-      ctx.restore();
     }
   }
 
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  if (isDead) {
+    // Collapsed flat greybox dummy lying on the floor
+    ctx.rotate(Math.cos(facing) < 0 ? -0.18 : 0.18);
+    // Torso box
+    ctx.fillStyle = '#6b7280';
+    ctx.strokeStyle = '#0B0A0D';
+    ctx.lineWidth = 2;
+    ctx.fillRect(-14, 0, 22, 10);
+    ctx.strokeRect(-14, 0, 22, 10);
+    // Head box
+    ctx.fillStyle = '#9ca3af';
+    ctx.fillRect(8, -1, 10, 10);
+    ctx.strokeRect(8, -1, 10, 10);
+    // Minimal greybox X-cross marker
+    ctx.strokeStyle = '#374151';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-12, 2);
+    ctx.lineTo(6, 8);
+    ctx.moveTo(6, 2);
+    ctx.lineTo(-12, 8);
+    ctx.stroke();
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
+
+  if (isDodging) {
+    const leanSign = Math.cos(activeAngle) < 0 ? -1 : 1;
+    ctx.rotate(0.18 * leanSign);
+  }
+
+  // Legs (two neutral gray block boots driven by walkCycle)
+  ctx.fillStyle = '#4b5563';
+  ctx.strokeStyle = '#0B0A0D';
+  ctx.lineWidth = 1.8;
+  const legW = isWolf ? 6 : 5;
+  const legH = isWolf ? 8 : 9;
+  const leftLegX = -7 + stride * 0.65;
+  const rightLegX = 2 - stride * 0.65;
+  ctx.fillRect(leftLegX, -1 - stepLiftA, legW, legH);
+  ctx.strokeRect(leftLegX, -1 - stepLiftA, legW, legH);
+  ctx.fillRect(rightLegX, -1 - stepLiftB, legW, legH);
+  ctx.strokeRect(rightLegX, -1 - stepLiftB, legW, legH);
+
+  // Torso greybox (flat neutral slate-gray block with simple construction cross-line)
+  const torsoW = isWolf ? 20 : 16;
+  const torsoH = isWolf ? 15 : 17;
+  const torsoX = -torsoW / 2;
+  const torsoY = -torsoH - 1 + bob + crouchY;
+  ctx.fillStyle = '#9ca3af';
+  ctx.strokeStyle = '#0B0A0D';
+  ctx.lineWidth = 2;
+  ctx.fillRect(torsoX, torsoY, torsoW, torsoH);
+  ctx.strokeRect(torsoX, torsoY, torsoW, torsoH);
+
+  // Subtle top bevel & prototype greybox grid tick
+  ctx.fillStyle = '#d1d5db';
+  ctx.fillRect(torsoX + 1.5, torsoY + 1.5, torsoW - 3, 3.2);
+  ctx.strokeStyle = 'rgba(31, 41, 55, 0.45)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(torsoX + 2, torsoY + torsoH * 0.56);
+  ctx.lineTo(torsoX + torsoW - 2, torsoY + torsoH * 0.56);
+  ctx.moveTo(0, torsoY + 4);
+  ctx.lineTo(0, torsoY + torsoH - 2);
+  ctx.stroke();
+
+  // Head greybox
+  const headW = isWolf ? 14 : 12;
+  const headH = isWolf ? 11 : 12;
+  const headX = -headW / 2;
+  const headY = torsoY - headH + 1;
+  ctx.fillStyle = '#b4bac4';
+  ctx.strokeStyle = '#0B0A0D';
+  ctx.lineWidth = 2;
+  ctx.fillRect(headX, headY, headW, headH);
+  ctx.strokeRect(headX, headY, headW, headH);
+
+  // Minimal ear triangles when in wolf form (still pure greybox)
+  if (isWolf) {
+    ctx.fillStyle = '#6b7280';
+    ctx.beginPath();
+    ctx.moveTo(headX + 1, headY);
+    ctx.lineTo(headX + 2, headY - 6);
+    ctx.lineTo(headX + 6, headY);
+    ctx.moveTo(headX + headW - 1, headY);
+    ctx.lineTo(headX + headW - 2, headY - 6);
+    ctx.lineTo(headX + headW - 6, headY);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Directional facing visor / indicator dot on head
+  const faceX = Math.cos(facing) * 3.2;
+  const faceY = Math.sin(facing) * 2.0;
+  ctx.fillStyle = form === 'demon' ? '#ef4444' : form === 'sacred' ? '#facc15' : form === 'wolf' ? '#f59e0b' : '#f3f4f6';
+  ctx.strokeStyle = '#0B0A0D';
+  ctx.lineWidth = 1.2;
+  ctx.fillRect(faceX - 2.6, headY + headH * 0.36 + faceY * 0.55 - 1.4, 5.2, 2.8);
+  ctx.strokeRect(faceX - 2.6, headY + headH * 0.36 + faceY * 0.55 - 1.4, 5.2, 2.8);
+
+  // Weapon greybox bar (rotates with aim & melee swing phase for clean readability)
+  const swingDir = comboStep === 2 ? -1 : 1;
+  const weaponAngleOffset =
+    actionState === 'windup'
+      ? -0.9 * swingDir
+      : actionState === 'active'
+        ? swingDir * (-0.9 + swingProg * 2.05)
+        : actionState === 'recovery'
+          ? swingDir * (0.95 - swingProg * 0.65)
+          : 0.25;
+  ctx.save();
+  ctx.translate(0, torsoY + torsoH * 0.45);
+  ctx.rotate(facing + weaponAngleOffset);
+  ctx.fillStyle = '#d1d5db';
+  ctx.strokeStyle = '#0B0A0D';
+  ctx.lineWidth = 1.6;
+  const weapLen = isHeavy ? 20 : isWolf ? 15 : 17;
+  const weapThick = isHeavy ? 5 : 4;
+  ctx.fillRect(9, -weapThick / 2, weapLen, weapThick);
+  ctx.strokeRect(9, -weapThick / 2, weapLen, weapThick);
+  ctx.restore();
+
+  // Crisp ground facing chevron arrow (greybox orientation guide)
+  ctx.save();
+  ctx.translate(Math.cos(facing) * 16, 4 + Math.sin(facing) * 10);
+  ctx.rotate(facing);
+  ctx.fillStyle = '#e5e7eb';
+  ctx.strokeStyle = '#0B0A0D';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(5, 0);
+  ctx.lineTo(-2.5, -3.2);
+  ctx.lineTo(-2.5, 3.2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.restore();
   ctx.restore();
 }
 
-function drawEnemy(ctx: CanvasRenderingContext2D, e: EnemyEntity, reduceFlash: boolean) {
+function drawEnemy(
+  ctx: CanvasRenderingContext2D,
+  e: EnemyEntity,
+  reduceFlash: boolean,
+  jitterClock = 0,
+  reduceShake = false
+) {
+  let jitX = 0;
+  let jitY = 0;
+  if (e.hitJitterTimer && e.hitJitterTimer > 0 && !reduceShake) {
+    const amp = (e.hitJitterAmp ?? 2.8) * Math.min(1, e.hitJitterTimer / 0.12);
+    const osc = Math.sin(jitterClock * 155 + e.id * 1.7);
+    const ang = e.hitJitterAngle ?? 0;
+    jitX = Math.cos(ang) * osc * amp;
+    jitY = Math.sin(ang) * osc * amp * 0.72;
+  }
   ctx.save();
-  ctx.translate(e.x, e.y);
+  ctx.translate(e.x + jitX, e.y + jitY);
 
   // Oblique HD-2D Cast Shadow with 2px #0B0A0D inked contour
   ctx.fillStyle = 'rgba(0, 0, 0, 0.56)';
