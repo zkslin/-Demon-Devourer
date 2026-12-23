@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Volume2, VolumeX, Flame, Shield, Skull, Lock, Trophy, BookOpen, Sword, Gem, Heart } from 'lucide-react';
+import { Volume2, VolumeX, Flame, Shield, Skull, Lock, Trophy, BookOpen, Sword, Gem, Heart, Sparkles } from 'lucide-react';
 import { soundEngine } from '../game/audio';
+import { AbyssPactPanel, TriOriginAltarPanel } from './DemonSkillTreePanel';
+import { CampGreyboxScene, CampStationId } from './CampGreyboxScene';
 import {
   GothicButton,
   GothicHeading,
@@ -11,8 +13,9 @@ import {
   WaxSeal,
 } from './GothicUI';
 import {
-  ABYSS_PACT_POOL,
   ACHIEVEMENT_POOL,
+  ALTAR_CAPACITY_PER_ORIGIN,
+  ALTAR_ORIGIN_ORDER,
   BESTIARY_DEFS,
   BUILD_TAG_META,
   FORM_META,
@@ -21,6 +24,7 @@ import {
   getAchievementProgress,
   getBlacksmithDialogue,
   getEffectiveBaseRollBounds,
+  getOriginActivePoints,
   getReforgeCost,
   getSalvageEmberYield,
   MAX_ENHANCE_LEVEL,
@@ -33,12 +37,14 @@ import {
   AbyssPactKey,
   AccessibilitySettings,
   AchievementCategory,
+  AltarNodeId,
   BlacksmithDialogueEntry,
   BuildTag,
   EnemyKind,
   LoadoutSlot,
   LootGear,
   MetaProgression,
+  OriginId,
   PowerForm,
   WeaponType,
 } from '../game/types';
@@ -67,6 +73,12 @@ interface TitleScreenProps {
   onMarkDialogueSeen: (dialogueId: string) => void;
   onClaimAchievement: (id: string) => void;
   onToggleAbyssPact: (key: AbyssPactKey) => void;
+  onUnlockAltarNode: (id: AltarNodeId) => void;
+  onToggleAltarNodeActive: (id: AltarNodeId, delta: 1 | -1) => void;
+  onSaveAltarPreset: (origin: OriginId, slotIdx: 0 | 1 | 2) => void;
+  onApplyAltarPreset: (origin: OriginId, slotIdx: 0 | 1 | 2) => void;
+  onClearAltarActive: (origin: OriginId) => void;
+  onResetAltarOrigin: (origin: OriginId) => void;
   onUpdateSettings: (patch: Partial<AccessibilitySettings>) => void;
 }
 
@@ -90,11 +102,19 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onMarkDialogueSeen,
   onClaimAchievement,
   onToggleAbyssPact,
+  onUnlockAltarNode,
+  onToggleAltarNodeActive,
+  onSaveAltarPreset,
+  onApplyAltarPreset,
+  onClearAltarActive,
+  onResetAltarOrigin,
   onUpdateSettings,
 }) => {
   const [showCamp, setShowCamp] = useState(false);
+  const [showCampScene, setShowCampScene] = useState(false);
+  const [singleStation, setSingleStation] = useState<Exclude<CampStationId, 'depart' | 'exit'> | null>(null);
   const [showAbyssPact, setShowAbyssPact] = useState(false);
-  const [campTab, setCampTab] = useState<'loadout' | 'forge' | 'achievements' | 'bestiary'>('loadout');
+  const [campTab, setCampTab] = useState<'loadout' | 'skills' | 'forge' | 'achievements' | 'bestiary'>('loadout');
   const [achFilter, setAchFilter] = useState<'all' | AchievementCategory>('all');
   const [selectedMonsterKind, setSelectedMonsterKind] = useState<EnemyKind>('skeleton');
   const [selectedAchId, setSelectedAchId] = useState<string | null>(null);
@@ -132,10 +152,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     gear: meta.loadout[key],
   })).filter((e): e is { slot: LoadoutSlot; label: string; gear: LootGear } => e.gear !== null);
 
+  const seenGearIds = new Set<string>();
   const allGearList: Array<{ gear: LootGear; equippedSlot: LoadoutSlot | null }> = [
     ...equippedEntries.map((e) => ({ gear: e.gear, equippedSlot: e.slot })),
     ...meta.stash.map((g) => ({ gear: g, equippedSlot: null as LoadoutSlot | null })),
-  ];
+  ].filter(({ gear }) => {
+    if (seenGearIds.has(gear.id)) return false;
+    seenGearIds.add(gear.id);
+    return true;
+  });
 
   const selectedEntry =
     allGearList.find((e) => e.gear.id === selectedGearId) ?? allGearList[0] ?? null;
@@ -176,7 +201,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     holdRafRef.current = requestAnimationFrame(tick);
   };
 
-  const openCamp = (tab: 'loadout' | 'forge' | 'achievements' | 'bestiary' = 'loadout') => {
+  const openCamp = (tab: 'loadout' | 'skills' | 'forge' | 'achievements' | 'bestiary' = 'loadout') => {
     soundEngine.playUiClick();
     setActiveDialogue(getBlacksmithDialogue(meta));
     setSelectedChoice(null);
@@ -184,20 +209,115 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     cancelHoldSalvage();
     setSelectedGearId(meta.loadout.weapon?.id ?? meta.stash[0]?.id ?? null);
     setCampTab(tab);
+    setSingleStation(null);
     setShowCamp(true);
+  };
+
+  const openCampGreybox = () => {
+    soundEngine.playUiClick();
+    setActiveDialogue(getBlacksmithDialogue(meta));
+    setSelectedChoice(null);
+    setPendingReforge(null);
+    cancelHoldSalvage();
+    setSelectedGearId(meta.loadout.weapon?.id ?? meta.stash[0]?.id ?? null);
+    setShowCamp(false);
+    setSingleStation(null);
+    setShowCampScene(true);
+  };
+
+  const handleCampStationInteract = (station: CampStationId) => {
+    if (station === 'depart') {
+      setSingleStation(null);
+      setShowCampScene(false);
+      onStartRun(selectedStartForm, selectedStartWeapon);
+      return;
+    }
+    if (station === 'exit') {
+      setSingleStation(null);
+      setShowCampScene(false);
+      return;
+    }
+    if (station === 'blacksmith') {
+      setActiveDialogue(getBlacksmithDialogue(meta));
+      setSelectedChoice(null);
+    }
+    if (station === 'anvil') {
+      cancelHoldSalvage();
+      setPendingReforge(null);
+      setSelectedGearId(meta.loadout.weapon?.id ?? meta.stash[0]?.id ?? null);
+    }
+    setSingleStation(station);
   };
 
   const activeAbyssPacts = meta.abyssPacts ?? [];
   const abyssDepth = getAbyssDepth(activeAbyssPacts);
-  const abyssEmberBonus = abyssDepth * 15;
-  const abyssRollFloorPct = Math.round(Math.min(86, 40 + abyssDepth * 4.2));
+  const totalAltarActivePts = ALTAR_ORIGIN_ORDER.reduce(
+    (sum, origin) => sum + getOriginActivePoints(meta.altarActive, origin),
+    0
+  );
+  const maxAltarActivePts = ALTAR_CAPACITY_PER_ORIGIN * ALTAR_ORIGIN_ORDER.length;
 
   const closeCamp = () => {
     cancelHoldSalvage();
     setPendingReforge(null);
+    if (singleStation !== null) {
+      setSingleStation(null);
+      return;
+    }
     setShowCamp(false);
     setActiveDialogue(null);
     setSelectedChoice(null);
+  };
+
+  const isSingleStationMode = singleStation !== null;
+  const activeModalSection: Exclude<CampStationId, 'depart' | 'exit'> =
+    singleStation ??
+    (campTab === 'skills'
+      ? 'altar'
+      : campTab === 'loadout'
+        ? 'anvil'
+        : campTab);
+
+  const singleStationMeta: Record<
+    Exclude<CampStationId, 'depart' | 'exit'>,
+    { title: string; subtitle: string; maxWidth: string; accent?: 'flame' }
+  > = {
+    blacksmith: {
+      title: '铁匠莫尔',
+      subtitle: '营地对话与事件记录',
+      maxWidth: 'max-w-2xl',
+    },
+    anvil: {
+      title: '铁砧工坊 · 配装与淬火',
+      subtitle: `恶魔余烬 ${meta.embers} · 深渊魂烬 ${meta.souls} · 仓库魔器 ${meta.stash.length} 件`,
+      maxWidth: 'max-w-5xl',
+    },
+    altar: {
+      title: '三源祭坛 · 45节点',
+      subtitle: `圣辉结晶 ${meta.celestialCrystals ?? 0} · 恶魔余烬 ${meta.embers} · 荒古兽魂 ${meta.primalSouls ?? 0}`,
+      maxWidth: 'max-w-5xl',
+    },
+    forge: {
+      title: '强化与设置',
+      subtitle: `深渊魂烬 ${meta.souls} · 局外锻造与战斗反馈选项`,
+      maxWidth: 'max-w-4xl',
+    },
+    achievements: {
+      title: '成就魔典',
+      subtitle: '印记进度与奖励领取',
+      maxWidth: 'max-w-5xl',
+    },
+    bestiary: {
+      title: '怪物掉落图鉴',
+      subtitle: `已收录 ${discoveredBestiaryCount}/${BESTIARY_DEFS.length} · 总斩杀 ${totalBestiaryKills}`,
+      maxWidth: 'max-w-5xl',
+    },
+    pact: {
+      title: '深渊契约 · 热度难度',
+      subtitle: '自由勾选高难度词缀，每提升 1 级深渊深度，恶魔余烬获取 +15%，并抬高遗物初始基础属性保底下限。',
+      maxWidth: 'max-w-3xl',
+      accent: 'flame',
+    },
   };
 
   const handleChooseOption = (choice: 'A' | 'B') => {
@@ -221,14 +341,18 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     <div className="absolute inset-0 z-20 flex flex-col justify-between p-6 md:p-10 bg-gradient-to-r from-[#09080b]/92 via-[#09080b]/68 to-transparent">
       {/* Top Quiet Meta Strip */}
       <div className="flex items-center justify-between text-xs text-[#a8a29e]">
-        <div className="flex items-center gap-4 font-mono-num">
+        <div className="flex flex-wrap items-center gap-3 font-mono-num">
           <span>深渊魂烬：{meta.souls}</span>
           <span aria-hidden="true">·</span>
-          <span className="text-[#fca5a5]">恶魔余烬：{meta.embers}</span>
+          <span className="text-[#D8B86B]">圣辉结晶：{meta.celestialCrystals ?? 0}</span>
           <span aria-hidden="true">·</span>
-          <span>通关次数：{meta.runsCompleted}</span>
+          <span className="text-[#E34A45]">恶魔余烬：{meta.embers}</span>
           <span aria-hidden="true">·</span>
-          <span>最高层数：第 {meta.bestFloor} 层</span>
+          <span className="text-[#a3b874]">荒古兽魂：{meta.primalSouls ?? 0}</span>
+          <span aria-hidden="true">·</span>
+          <span>通关：{meta.runsCompleted}</span>
+          <span aria-hidden="true">·</span>
+          <span>最高：第 {meta.bestFloor} 层</span>
         </div>
 
         <button
@@ -308,7 +432,21 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
           <GothicButton
             variant="iron"
-            onClick={() => openCamp('loadout')}
+            onClick={() => openCamp('skills')}
+            className="flex items-center gap-2 px-4 py-3 text-sm font-serif font-semibold"
+          >
+            <Sparkles className="w-4 h-4 text-[#D8B86B]" />
+            <span>三源祭坛</span>
+            {totalAltarActivePts > 0 && (
+              <span className="px-1.5 py-0.5 text-[10px] font-mono-num font-bold bg-[#1f1812] border border-[#D8B86B]/55 text-[#f3dfb6] rounded-[2px]">
+                {totalAltarActivePts}/{maxAltarActivePts}
+              </span>
+            )}
+          </GothicButton>
+
+          <GothicButton
+            variant="iron"
+            onClick={openCampGreybox}
             className="px-5 py-3 text-sm font-serif font-medium"
           >
             营地整备与设置
@@ -395,28 +533,50 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         <span className="text-[#fbbf24] font-semibold">WASD</span> 移动 · <span className="text-[#fbbf24] font-semibold">鼠标</span> 瞄准 · <span className="text-[#fbbf24] font-semibold">左键/J</span> 连击(长按巨镰旋风) · <span className="text-[#fbbf24] font-semibold">1-3</span> 切换武器 · <span className="text-[#fbbf24] font-semibold">右键/Q</span> 重击 · <span className="text-[#fbbf24] font-semibold">E</span> 突进斩 · <span className="text-[#fbbf24] font-semibold">R/4</span> 形态 · <span className="text-[#fbbf24] font-semibold">V/X</span> 恶魔变身 · <span className="text-[#fbbf24] font-semibold">Space</span> 闪避 · <span className="text-[#fbbf24] font-semibold">F</span> 交互
       </div>
 
+      {/* Walkable Greybox Camp Scene (opened exclusively by 营地整备与设置) */}
+      {showCampScene && (
+        <CampGreyboxScene
+          meta={meta}
+          paused={isSingleStationMode}
+          onInteractStation={handleCampStationInteract}
+          onExitToTitle={() => {
+            setSingleStation(null);
+            setShowCampScene(false);
+          }}
+        />
+      )}
+
       {/* Camp Meta-Progression, Blacksmith Anvil Workbench, Grimoire & Accessibility Modal */}
-      {showCamp && (
+      {(showCamp || isSingleStationMode) && (
         <div
           data-camp-modal="true"
-          className="fixed inset-0 z-30 flex items-center justify-center bg-black/84 p-3 sm:p-4 overflow-y-auto backdrop-blur-[2px]"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/84 p-3 sm:p-4 overflow-y-auto backdrop-blur-[2px]"
         >
           <GothicPanel
-            className="w-full max-w-5xl max-h-[93vh] overflow-y-auto"
+            className={`w-full ${isSingleStationMode ? singleStationMeta[activeModalSection].maxWidth : 'max-w-5xl'} max-h-[93vh] overflow-y-auto`}
             innerClassName="p-5 md:p-6"
+            accent={isSingleStationMode ? singleStationMeta[activeModalSection].accent : undefined}
             cornerSize="lg"
           >
             <div className="flex items-center justify-between pb-4 mb-4 border-b border-[#8C6D46]/40">
               <div>
                 <GothicHeading as="h2" className="text-xl sm:text-2xl">
-                  灰烬营地 · 铁砧重铸与魔典藏室
+                  {isSingleStationMode
+                    ? singleStationMeta[activeModalSection].title
+                    : '灰烬营地 · 铁砧重铸与魔典藏室'}
                 </GothicHeading>
                 <p className="text-xs text-[#c7b9a5] mt-1 font-mono-num">
-                  深渊魂烬：<span className="text-[#fef3c7] font-semibold">{meta.souls}</span>
-                  <span className="mx-2 text-[#8C6D46]">·</span>
-                  恶魔余烬：<span className="text-[#ff8a8a] font-semibold">{meta.embers}</span>
-                  <span className="mx-2 text-[#8C6D46]">·</span>
-                  仓库魔器：{meta.stash.length} 件
+                  {isSingleStationMode ? (
+                    singleStationMeta[activeModalSection].subtitle
+                  ) : (
+                    <>
+                      深渊魂烬：<span className="text-[#fef3c7] font-semibold">{meta.souls}</span>
+                      <span className="mx-2 text-[#8C6D46]">·</span>
+                      恶魔余烬：<span className="text-[#ff8a8a] font-semibold">{meta.embers}</span>
+                      <span className="mx-2 text-[#8C6D46]">·</span>
+                      仓库魔器：{meta.stash.length} 件
+                    </>
+                  )}
                 </p>
               </div>
               <GothicButton
@@ -429,7 +589,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             </div>
 
             {/* Reactive Camp NPC Branching Dialogue Panel (clean parchment inset) */}
-            <div className="mb-4 px-4 py-3 gothic-stone-slot border border-[#8C6D46]/45 rounded-[3px]">
+            {(!isSingleStationMode || activeModalSection === 'blacksmith') && (
+              <div className="mb-4 px-4 py-3 gothic-stone-slot border border-[#8C6D46]/45 rounded-[3px]">
               <div className="flex items-center justify-between gap-2">
                 <div className="text-xs font-serif font-bold text-[#e5c58e] tracking-wide">
                   {npcDialogue.speaker}
@@ -480,9 +641,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   </div>
                 </div>
               )}
-            </div>
+              </div>
+            )}
 
-            {/* Tab Switcher */}
+            {/* Tab Switcher (only shown in full Camp card mode) */}
+            {!isSingleStationMode && (
             <div className="flex flex-wrap items-center gap-2 mb-5 border-b border-[#8C6D46]/30 pb-3">
               <GothicButton
                 variant={campTab === 'loadout' ? 'gold' : 'iron'}
@@ -490,6 +653,17 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 className="px-4 py-1.5 text-xs font-serif font-semibold"
               >
                 铁砧工坊 · 配装与淬火
+              </GothicButton>
+              <GothicButton
+                variant={campTab === 'skills' ? 'gold' : 'iron'}
+                onClick={() => { soundEngine.playUiClick(); setCampTab('skills'); }}
+                className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-serif font-semibold"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[#D8B86B]" />
+                <span>三源祭坛 · 45节点</span>
+                <span className="text-[10px] font-mono-num text-[#fde68a]">
+                  {totalAltarActivePts}/{maxAltarActivePts}
+                </span>
               </GothicButton>
               <GothicButton
                 variant={campTab === 'forge' ? 'gold' : 'iron'}
@@ -523,8 +697,38 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 </span>
               </GothicButton>
             </div>
+            )}
 
-            {campTab === 'loadout' ? (
+            {activeModalSection === 'blacksmith' ? null : activeModalSection === 'pact' ? (
+              <AbyssPactPanel
+                meta={meta}
+                onToggleAbyssPact={onToggleAbyssPact}
+                onSwitchToSkills={() => setSingleStation('altar')}
+                onStartWithPact={() => {
+                  setSingleStation(null);
+                  setShowCampScene(false);
+                  onStartRun(selectedStartForm, selectedStartWeapon);
+                }}
+              />
+            ) : activeModalSection === 'altar' ? (
+              <TriOriginAltarPanel
+                meta={meta}
+                onUnlockNode={onUnlockAltarNode}
+                onToggleActive={onToggleAltarNodeActive}
+                onSavePreset={onSaveAltarPreset}
+                onApplyPreset={onApplyAltarPreset}
+                onClearActive={onClearAltarActive}
+                onResetOrigin={onResetAltarOrigin}
+                onSwitchToPacts={() => {
+                  if (isSingleStationMode) {
+                    setSingleStation('pact');
+                  } else {
+                    setShowCamp(false);
+                    setShowAbyssPact(true);
+                  }
+                }}
+              />
+            ) : activeModalSection === 'anvil' ? (
               <div className="space-y-4">
                 {meta.story.deathCount >= 1 && meta.embers > 0 && (
                   <div className="px-3.5 py-2 gothic-parchment text-[11px] text-[#fde68a]">
@@ -577,7 +781,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
                         return (
                           <button
-                            key={gear.id}
+                            key={`${equippedSlot ?? 'stash'}-${gear.id}`}
                             type="button"
                             disabled={Boolean(pendingReforge && !isSelected)}
                             onClick={() => {
@@ -919,7 +1123,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   </div>
                 </div>
               </div>
-            ) : campTab === 'achievements' ? (
+            ) : activeModalSection === 'achievements' ? (
               (() => {
                 const categoryMeta: Record<'all' | AchievementCategory, string> = {
                   all: '全部',
@@ -1122,7 +1326,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   />
                 );
               })()
-            ) : campTab === 'bestiary' ? (
+            ) : activeModalSection === 'bestiary' ? (
               (() => {
                 const tierLabel: Record<'normal' | 'elite' | 'boss', string> = {
                   normal: '普通',
@@ -1477,79 +1681,18 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </GothicButton>
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5 p-3 mb-4 gothic-stone-slot border border-[#8C6D46]/55 rounded-[3px] text-center font-mono-num">
-              <div>
-                <div className="text-[11px] text-[#b8aa96]">当前深渊深度</div>
-                <div className="text-lg font-bold text-[#FF5400] mt-0.5">{abyssDepth} / 11</div>
-              </div>
-              <div>
-                <div className="text-[11px] text-[#b8aa96]">恶魔余烬加成</div>
-                <div className="text-lg font-bold text-[#fbbf24] mt-0.5">+{abyssEmberBonus}%</div>
-              </div>
-              <div>
-                <div className="text-[11px] text-[#b8aa96]">遗物保底下限</div>
-                <div className="text-lg font-bold text-[#93c5fd] mt-0.5">{abyssRollFloorPct}%+</div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {ABYSS_PACT_POOL.map((pact) => {
-                const active = activeAbyssPacts.includes(pact.key);
-                return (
-                  <button
-                    key={pact.key}
-                    type="button"
-                    onClick={() => onToggleAbyssPact(pact.key)}
-                    className={`gothic-iron-btn text-left p-3.5 flex items-start justify-between gap-3 ${
-                      active ? 'gothic-iron-btn-blood border-[#FF5400]' : ''
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="text-sm font-serif font-bold"
-                          style={{ color: active ? pact.accent : '#f3dfb6' }}
-                        >
-                          {pact.name}
-                        </span>
-                        <span className="text-[10px] font-mono-num px-1.5 py-0.5 bg-[#0e0a0b] border border-[#8C6D46]/55 text-[#fde68a] rounded-[2px]">
-                          +{pact.depth} 深度
-                        </span>
-                      </div>
-                      <p className="text-xs text-[#d6ccb8] leading-relaxed mt-1.5">{pact.summary}</p>
-                    </div>
-                    <div
-                      className={`shrink-0 mt-0.5 w-5 h-5 border rounded-[2px] flex items-center justify-center text-[11px] font-bold ${
-                        active
-                          ? 'bg-[#FF5400] border-[#FDE047] text-[#0B0A0D]'
-                          : 'bg-[#0e0c12] border-[#8C6D46]/60 text-transparent'
-                      }`}
-                    >
-                      ✓
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="mt-5 pt-4 border-t border-[#8C6D46]/35 flex flex-wrap items-center justify-between gap-3">
-              <div className="text-[11px] text-[#b8aa96]">
-                {abyssDepth === 0
-                  ? '当前未激活词缀，将以标准难度出发。'
-                  : `已激活 ${activeAbyssPacts.length} 条契约，局内左上角将常驻显示深渊深度。`}
-              </div>
-              <GothicButton
-                variant="gold"
-                onClick={() => {
-                  soundEngine.playUiClick();
-                  setShowAbyssPact(false);
-                  onStartRun(selectedStartForm, selectedStartWeapon);
-                }}
-                className="px-6 py-2.5 text-sm font-serif font-bold tracking-wide"
-              >
-                以此契约出发（深度 {abyssDepth}）
-              </GothicButton>
-            </div>
+            <AbyssPactPanel
+              meta={meta}
+              onToggleAbyssPact={onToggleAbyssPact}
+              onSwitchToSkills={() => {
+                setShowAbyssPact(false);
+                openCamp('skills');
+              }}
+              onStartWithPact={() => {
+                setShowAbyssPact(false);
+                onStartRun(selectedStartForm, selectedStartWeapon);
+              }}
+            />
           </GothicPanel>
         </div>
       )}

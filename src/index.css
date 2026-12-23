@@ -546,6 +546,80 @@
   animation: banner-arrow-bob 1.8s ease-in-out infinite;
 }
 
+/* ── Dark Hand-Drawn Abyssal Camp FX ── */
+@keyframes camp-badge-breathe {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 6px rgba(217, 167, 86, 0.35), inset 0 1px 0 rgba(254, 243, 199, 0.4);
+  }
+  50% {
+    transform: scale(1.08);
+    box-shadow: 0 0 14px rgba(245, 194, 102, 0.72), inset 0 1px 0 rgba(254, 243, 199, 0.7);
+  }
+}
+
+.camp-badge-breathe {
+  animation: camp-badge-breathe 2.1s ease-in-out infinite;
+}
+
+@keyframes camp-flame-flicker {
+  0%, 100% {
+    opacity: 0.88;
+    transform: scaleY(1) scaleX(1);
+  }
+  33% {
+    opacity: 1;
+    transform: scaleY(1.07) scaleX(0.96);
+  }
+  68% {
+    opacity: 0.82;
+    transform: scaleY(0.94) scaleX(1.04);
+  }
+}
+
+.camp-flame-flicker {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: camp-flame-flicker 1.15s ease-in-out infinite;
+}
+
+@keyframes camp-core-pulse {
+  0%, 100% {
+    opacity: 0.78;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+.camp-core-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: camp-core-pulse 2.4s ease-in-out infinite;
+}
+
+@keyframes camp-forge-spark {
+  0% {
+    transform: translateY(0) scale(1);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateY(-18px) translateX(var(--spark-dx, 4px)) scale(0.25);
+    opacity: 0;
+  }
+}
+
+.camp-forge-spark {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: camp-forge-spark var(--spark-dur, 1.4s) ease-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .gothic-blood-wave,
   .gothic-thorn-ember,
@@ -565,7 +639,11 @@
   .tarot-border-spark,
   .tarot-burst-ring,
   .tarot-card-selected,
-  .tarot-backdrop-in {
+  .tarot-backdrop-in,
+  .camp-badge-breathe,
+  .camp-flame-flicker,
+  .camp-core-pulse,
+  .camp-forge-spark {
     animation: none !important;
   }
   .tarot-card-hovered {

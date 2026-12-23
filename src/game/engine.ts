@@ -2,11 +2,14 @@ import { HitMaterial, soundEngine } from './audio';
 import {
   ABYSS_PACT_POOL,
   ACHIEVEMENT_POOL,
+  ALTAR_CAPACITY_PER_ORIGIN,
+  ALTAR_ORIGIN_ORDER,
   ARENA_BOUNDS,
   BESTIARY_DEFS,
   CONTRACT_CURSE_KEYS,
   CONTRACT_CURSE_POOL,
   createStarterWeapon,
+  DEMON_SKILL_TREE,
   DUNGEON_ROOMS,
   ELEMENT_INFO,
   evaluateSynergies,
@@ -16,9 +19,16 @@ import {
   generateLootGear,
   getAbyssDepth,
   getAchievementProgress,
+  getAltarNodeCost,
+  getAltarNodeDef,
+  getAltarNodeLevel,
   getEffectiveBaseRollBounds,
+  getOriginActivePoints,
+  getOriginActiveUltimate,
+  getOriginSpentResource,
   getReforgeCost,
   getSalvageEmberYield,
+  getTotalSkillTreeSpent,
   INPUT_BUFFER_WINDOW,
   LOGICAL_HEIGHT,
   LOGICAL_WIDTH,
@@ -31,7 +41,10 @@ import {
   reforgeGearAffix,
   SACRED_JUDGMENT_ATTACK,
   SACRED_JUDGMENT_WINDOW,
+  sanitizeOriginActiveMap,
   TEMPER_COSTS,
+  TRI_ORIGIN_ALTARS,
+  TRI_ORIGIN_NODES,
   UPGRADE_POOL,
   WEAPON_ATTACKS,
   WEAPON_META,
@@ -42,10 +55,14 @@ import {
   AbyssPactKey,
   AccessibilitySettings,
   AchievementToast,
+  AltarNodeId,
+  AltarNodeLevels,
   AttackSpec,
+  DemonSkillId,
   AttackStep,
   BestiaryRecord,
   BuildTag,
+  OriginId,
   CorruptionStage,
   CritFlashEffect,
   ElementalState,
@@ -134,10 +151,23 @@ export function loadMetaProgression(): MetaProgression {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<MetaProgression>;
       const rawLoadout = parsed.loadout as Partial<Record<LoadoutSlot, unknown>> | undefined;
-      const weapon = rawLoadout && isValidMetaGear(rawLoadout.weapon) ? normalizeGear(rawLoadout.weapon) : starter;
+      const rawStash = Array.isArray(parsed.stash) ? parsed.stash.filter(isValidMetaGear).map(normalizeGear) : [];
+      const stashedStarter = rawStash.find((g) => g.id === starter.id && g.slot === 'weapon') ?? null;
+      const weapon =
+        rawLoadout && isValidMetaGear(rawLoadout.weapon)
+          ? normalizeGear(rawLoadout.weapon)
+          : stashedStarter ?? starter;
       const relic1 = rawLoadout && isValidMetaGear(rawLoadout.relic1) ? normalizeGear(rawLoadout.relic1) : null;
-      const relic2 = rawLoadout && isValidMetaGear(rawLoadout.relic2) ? normalizeGear(rawLoadout.relic2) : null;
-      const stash = Array.isArray(parsed.stash) ? parsed.stash.filter(isValidMetaGear).map(normalizeGear) : [];
+      const rawRelic2 = rawLoadout && isValidMetaGear(rawLoadout.relic2) ? normalizeGear(rawLoadout.relic2) : null;
+      const relic2 = rawRelic2 && rawRelic2.id !== weapon.id && rawRelic2.id !== relic1?.id ? rawRelic2 : null;
+      const seenGearIds = new Set<string>([weapon.id]);
+      if (relic1) seenGearIds.add(relic1.id);
+      if (relic2) seenGearIds.add(relic2.id);
+      const stash = rawStash.filter((g) => {
+        if (seenGearIds.has(g.id)) return false;
+        seenGearIds.add(g.id);
+        return true;
+      });
       const rawStory = parsed.story as Partial<MetaProgression['story']> | undefined;
       const lastReason =
         rawStory?.lastDeathReason === 'curse' ||
@@ -166,9 +196,66 @@ export function loadMetaProgression(): MetaProgression {
           };
         }
       }
+      const rawSkillTree = (parsed.skillTree && typeof parsed.skillTree === 'object')
+        ? (parsed.skillTree as Partial<Record<string, unknown>>)
+        : {};
+      const legacySkillTree: Partial<Record<DemonSkillId, number>> = {};
+      for (const def of DEMON_SKILL_TREE) {
+        const val = rawSkillTree[def.id];
+        if (typeof val === 'number' && val > 0) {
+          legacySkillTree[def.id] = Math.min(def.maxLevel, Math.floor(val));
+        }
+      }
+      // One-time full ember refund migration from legacy 12-node demon tree into 45-node altars
+      const legacyRefund = getTotalSkillTreeSpent(legacySkillTree);
+
+      const sanitizeUnlocked = (rawMap: unknown): AltarNodeLevels => {
+        const out: AltarNodeLevels = {};
+        if (!rawMap || typeof rawMap !== 'object') return out;
+        const src = rawMap as Partial<Record<string, unknown>>;
+        for (const node of TRI_ORIGIN_NODES) {
+          const val = src[node.id];
+          if (typeof val === 'number' && val > 0) {
+            out[node.id] = Math.min(node.maxLevel, Math.floor(val));
+          }
+        }
+        return out;
+      };
+      const altarUnlocked = sanitizeUnlocked(parsed.altarUnlocked);
+      let altarActive = sanitizeUnlocked(parsed.altarActive);
+      for (const origin of ALTAR_ORIGIN_ORDER) {
+        altarActive = sanitizeOriginActiveMap(altarUnlocked, altarActive, origin);
+      }
+
+      const sanitizePresetTuple = (
+        rawTuple: unknown,
+        origin: OriginId
+      ): [AltarNodeLevels, AltarNodeLevels, AltarNodeLevels] => {
+        const arr = Array.isArray(rawTuple) ? rawTuple : [];
+        const p0 = sanitizeOriginActiveMap(altarUnlocked, sanitizeUnlocked(arr[0]), origin);
+        const p1 = sanitizeOriginActiveMap(altarUnlocked, sanitizeUnlocked(arr[1]), origin);
+        const p2 = sanitizeOriginActiveMap(altarUnlocked, sanitizeUnlocked(arr[2]), origin);
+        return [p0, p1, p2];
+      };
+      const rawPresets = (parsed.altarPresets && typeof parsed.altarPresets === 'object')
+        ? (parsed.altarPresets as Partial<Record<OriginId, unknown>>)
+        : {};
+      const altarPresets: Record<OriginId, [AltarNodeLevels, AltarNodeLevels, AltarNodeLevels]> = {
+        divine: sanitizePresetTuple(rawPresets.divine, 'divine'),
+        demon: sanitizePresetTuple(rawPresets.demon, 'demon'),
+        beast: sanitizePresetTuple(rawPresets.beast, 'beast'),
+      };
+      const clampPresetIdx = (v: unknown): 0 | 1 | 2 =>
+        v === 1 ? 1 : v === 2 ? 2 : 0;
+      const rawIdx = (parsed.activePresetIndex && typeof parsed.activePresetIndex === 'object')
+        ? (parsed.activePresetIndex as Partial<Record<OriginId, unknown>>)
+        : {};
+
       return {
         souls: typeof parsed.souls === 'number' ? parsed.souls : 0,
-        embers: typeof parsed.embers === 'number' ? parsed.embers : 0,
+        embers: (typeof parsed.embers === 'number' ? parsed.embers : 0) + legacyRefund,
+        celestialCrystals: typeof parsed.celestialCrystals === 'number' ? parsed.celestialCrystals : 0,
+        primalSouls: typeof parsed.primalSouls === 'number' ? parsed.primalSouls : 0,
         runsCompleted: typeof parsed.runsCompleted === 'number' ? parsed.runsCompleted : 0,
         runsAttempted: typeof parsed.runsAttempted === 'number' ? parsed.runsAttempted : 0,
         bestFloor: typeof parsed.bestFloor === 'number' ? parsed.bestFloor : 1,
@@ -213,6 +300,15 @@ export function loadMetaProgression(): MetaProgression {
               ABYSS_PACT_POOL.some((p) => p.key === k)
             )
           : [],
+        skillTree: {},
+        altarUnlocked,
+        altarActive,
+        altarPresets,
+        activePresetIndex: {
+          divine: clampPresetIdx(rawIdx.divine),
+          demon: clampPresetIdx(rawIdx.demon),
+          beast: clampPresetIdx(rawIdx.beast),
+        },
       };
     }
   } catch {
@@ -221,6 +317,8 @@ export function loadMetaProgression(): MetaProgression {
   return {
     souls: 0,
     embers: 0,
+    celestialCrystals: 0,
+    primalSouls: 0,
     runsCompleted: 0,
     runsAttempted: 0,
     bestFloor: 1,
@@ -240,6 +338,19 @@ export function loadMetaProgression(): MetaProgression {
     stats: createDefaultMetaStats(),
     bestiary: {},
     abyssPacts: [],
+    skillTree: {},
+    altarUnlocked: {},
+    altarActive: {},
+    altarPresets: {
+      divine: [{}, {}, {}],
+      demon: [{}, {}, {}],
+      beast: [{}, {}, {}],
+    },
+    activePresetIndex: {
+      divine: 0,
+      demon: 0,
+      beast: 0,
+    },
   };
 }
 
@@ -304,6 +415,8 @@ export class GameEngine {
   public portalOpen = false;
   public altarUsed = false;
   public restUsed = false;
+  public rewardAltarAvailable = false;
+  public rewardChestAvailable = false;
   public draftPrompted = false;
   public draftWaitTimer = 0;
   public draftOptions: UpgradeDef[] = [];
@@ -317,6 +430,10 @@ export class GameEngine {
   public achievementToast: AchievementToast | null = null;
   private achievementToastTimer = 0;
   private achievementToastQueue: AchievementToast[] = [];
+  // Frozen Run Talent Snapshot (isolated from Camp meta changes mid-run, TOP-00 §6.3)
+  private runTalentSnapshot: AltarNodeLevels = {};
+  private sacredJudgmentActiveHit = false;
+  private wolfEnhancedActiveHit = false;
 
   // Juice & Simulation Timing
   public time = 0;
@@ -381,7 +498,12 @@ export class GameEngine {
   }
 
   private createFreshPlayer(): PlayerState {
-    const bonusHp = this.meta.upgrades.vitality * 15;
+    const bonusHp =
+      this.meta.upgrades.vitality * 15 +
+      this.getAltarLevel('DIV_A1') * 15 +
+      this.getAltarLevel('DMN_S1') * 12 +
+      this.getAltarLevel('BST_B1') * 15 +
+      (this.getAltarLevel('BST_B5') > 0 ? 30 : 0);
     let initMaxHp = 120 + bonusHp;
     const equippedItems = this.getLoadoutItems();
     if (equippedItems.some((g) => g.affixes.some((a) => a.key === 'thorn_heavy_plate'))) {
@@ -390,6 +512,10 @@ export class GameEngine {
     if (equippedItems.some((g) => g.affixes.some((a) => a.key === 'crimson_heart_pendant'))) {
       initMaxHp = Math.max(30, Math.round(initMaxHp * 0.7));
     }
+    const initShield =
+      this.getAltarLevel('DIV_A2') * 15 +
+      (this.getAltarLevel('DIV_A5') > 0 ? 25 : 0) +
+      (this.getAltarLevel('DMN_W5') > 0 ? 25 : 0);
     return {
       x: LOGICAL_WIDTH / 2,
       y: ARENA_BOUNDS.bottom - 48,
@@ -448,8 +574,8 @@ export class GameEngine {
       demonUltDuration: 8.0,
       demonUltBonusTime: 0,
       strippedAffixKey: null,
-      shield: 0,
-      shieldTimer: 0,
+      shield: initShield,
+      shieldTimer: initShield > 0 ? 999 : 0,
       ghostStepTimer: 0,
       ghostCritReady: false,
       nightfallTimer: 0,
@@ -466,6 +592,9 @@ export class GameEngine {
 
   public setupTitleShowcase() {
     this.screen = 'TITLE_MENU';
+    this.runTalentSnapshot = {};
+    this.sacredJudgmentActiveHit = false;
+    this.wolfEnhancedActiveHit = false;
     this.player = this.createFreshPlayer();
     this.player.x = LOGICAL_WIDTH / 2;
     this.player.y = 224;
@@ -491,6 +620,18 @@ export class GameEngine {
     if (startingWeapon) {
       this.preferredWeapon = startingWeapon;
     }
+    // Freeze run talent snapshot from current Camp active altar configuration (TOP-00 §6.3)
+    this.runTalentSnapshot = {};
+    for (const origin of ALTAR_ORIGIN_ORDER) {
+      const sanitized = sanitizeOriginActiveMap(this.meta.altarUnlocked, this.meta.altarActive, origin);
+      for (const node of TRI_ORIGIN_NODES) {
+        if (node.origin === origin && sanitized[node.id]) {
+          this.runTalentSnapshot[node.id] = sanitized[node.id];
+        }
+      }
+    }
+    this.sacredJudgmentActiveHit = false;
+    this.wolfEnhancedActiveHit = false;
     // Full restart clears particles, tweens, caches, and old states (GDD 14.4)
     this.player = this.createFreshPlayer();
     this.player.form = startingForm;
@@ -542,6 +683,182 @@ export class GameEngine {
     saveMetaProgression(this.meta);
     soundEngine.playUiClick();
     this.emitHud();
+  }
+
+  // Reads strictly from frozen runTalentSnapshot during gameplay (never mutates mid-run)
+  private getAltarLevel(id: AltarNodeId): number {
+    const source = this.screen === 'TITLE_MENU' ? this.meta.altarActive : this.runTalentSnapshot;
+    return getAltarNodeLevel(source, id);
+  }
+
+  private getDivineCrystalMult(): number {
+    return 1 + this.getAltarLevel('DIV_O1') * 0.12;
+  }
+
+  private getDemonEmberMult(): number {
+    return 1 + this.getAltarLevel('DMN_S4') * 0.15;
+  }
+
+  private getBeastSoulMult(): number {
+    return 1 + this.getAltarLevel('BST_B2') * 0.15;
+  }
+
+  private awardOriginResources(baseAmount: number, biasForm?: PowerForm) {
+    const depthMult = 1 + this.getAbyssDepth() * 0.15;
+    const divBias = biasForm === 'sacred' ? 1.35 : 1.0;
+    const dmnBias = biasForm === 'demon' ? 1.35 : 1.0;
+    const bstBias = biasForm === 'wolf' ? 1.35 : 1.0;
+    this.meta.celestialCrystals += Math.max(
+      1,
+      Math.round(baseAmount * depthMult * this.getDivineCrystalMult() * divBias)
+    );
+    this.meta.embers += Math.max(
+      1,
+      Math.round(baseAmount * depthMult * this.getDemonEmberMult() * dmnBias)
+    );
+    this.meta.primalSouls += Math.max(
+      1,
+      Math.round(baseAmount * depthMult * this.getBeastSoulMult() * bstBias)
+    );
+  }
+
+  public unlockAltarNode(id: AltarNodeId): boolean {
+    const def = getAltarNodeDef(id);
+    if (!def) return false;
+    const currentLv = getAltarNodeLevel(this.meta.altarUnlocked, id);
+    if (currentLv >= def.maxLevel) return false;
+    if (def.requires && getAltarNodeLevel(this.meta.altarUnlocked, def.requires) < 1) return false;
+    const resKey = TRI_ORIGIN_ALTARS[def.origin].resourceKey;
+    const cost = getAltarNodeCost(def, currentLv);
+    if (this.meta[resKey] < cost) return false;
+
+    this.meta[resKey] -= cost;
+    const nextUnlocked: AltarNodeLevels = {
+      ...this.meta.altarUnlocked,
+      [id]: currentLv + 1,
+    };
+    this.meta.altarUnlocked = nextUnlocked;
+
+    // Auto-activate +1 level if capacity (12), prerequisite active, and ultimate limit allow
+    const usedPts = getOriginActivePoints(this.meta.altarActive, def.origin);
+    const reqActive = !def.requires || getAltarNodeLevel(this.meta.altarActive, def.requires) >= 1;
+    const activeUlt = getOriginActiveUltimate(this.meta.altarActive, def.origin);
+    const ultOk = !def.isUltimate || !activeUlt || activeUlt === id;
+    if (usedPts < ALTAR_CAPACITY_PER_ORIGIN && reqActive && ultOk) {
+      const nextActiveLv = Math.min(currentLv + 1, getAltarNodeLevel(this.meta.altarActive, id) + 1);
+      this.meta.altarActive = sanitizeOriginActiveMap(
+        nextUnlocked,
+        { ...this.meta.altarActive, [id]: nextActiveLv },
+        def.origin
+      );
+    }
+
+    saveMetaProgression(this.meta);
+    soundEngine.playUiClick();
+    this.emitHud();
+    return true;
+  }
+
+  public toggleAltarNodeActive(id: AltarNodeId, delta: 1 | -1): boolean {
+    const def = getAltarNodeDef(id);
+    if (!def) return false;
+    const unlockedLv = getAltarNodeLevel(this.meta.altarUnlocked, id);
+    if (unlockedLv <= 0) return false;
+    const currentActive = getAltarNodeLevel(this.meta.altarActive, id);
+
+    if (delta === 1) {
+      if (currentActive >= unlockedLv) return false;
+      if (def.requires && getAltarNodeLevel(this.meta.altarActive, def.requires) < 1) return false;
+      if (getOriginActivePoints(this.meta.altarActive, def.origin) >= ALTAR_CAPACITY_PER_ORIGIN) return false;
+      const activeUlt = getOriginActiveUltimate(this.meta.altarActive, def.origin);
+      if (def.isUltimate && activeUlt && activeUlt !== id) return false;
+      this.meta.altarActive = sanitizeOriginActiveMap(
+        this.meta.altarUnlocked,
+        { ...this.meta.altarActive, [id]: currentActive + 1 },
+        def.origin
+      );
+    } else {
+      if (currentActive <= 0) return false;
+      const candidate: AltarNodeLevels = { ...this.meta.altarActive };
+      if (currentActive - 1 > 0) candidate[id] = currentActive - 1;
+      else delete candidate[id];
+      this.meta.altarActive = sanitizeOriginActiveMap(this.meta.altarUnlocked, candidate, def.origin);
+    }
+
+    saveMetaProgression(this.meta);
+    soundEngine.playUiClick();
+    this.emitHud();
+    return true;
+  }
+
+  public saveAltarPreset(origin: OriginId, slotIdx: 0 | 1 | 2) {
+    const snapshot: AltarNodeLevels = {};
+    for (const node of TRI_ORIGIN_NODES) {
+      if (node.origin === origin) {
+        const lv = getAltarNodeLevel(this.meta.altarActive, node.id);
+        if (lv > 0) snapshot[node.id] = lv;
+      }
+    }
+    const nextTuple = [...this.meta.altarPresets[origin]] as [AltarNodeLevels, AltarNodeLevels, AltarNodeLevels];
+    nextTuple[slotIdx] = snapshot;
+    this.meta.altarPresets = { ...this.meta.altarPresets, [origin]: nextTuple };
+    this.meta.activePresetIndex = { ...this.meta.activePresetIndex, [origin]: slotIdx };
+    saveMetaProgression(this.meta);
+    soundEngine.playUiClick();
+    this.emitHud();
+  }
+
+  public applyAltarPreset(origin: OriginId, slotIdx: 0 | 1 | 2) {
+    const preset = this.meta.altarPresets[origin][slotIdx] ?? {};
+    const stripped: AltarNodeLevels = { ...this.meta.altarActive };
+    for (const node of TRI_ORIGIN_NODES) {
+      if (node.origin === origin) {
+        delete stripped[node.id];
+      }
+    }
+    const merged: AltarNodeLevels = { ...stripped, ...preset };
+    this.meta.altarActive = sanitizeOriginActiveMap(this.meta.altarUnlocked, merged, origin);
+    this.meta.activePresetIndex = { ...this.meta.activePresetIndex, [origin]: slotIdx };
+    saveMetaProgression(this.meta);
+    soundEngine.playUiClick();
+    this.emitHud();
+  }
+
+  public clearOriginActive(origin: OriginId) {
+    const next: AltarNodeLevels = { ...this.meta.altarActive };
+    for (const node of TRI_ORIGIN_NODES) {
+      if (node.origin === origin) delete next[node.id];
+    }
+    this.meta.altarActive = next;
+    saveMetaProgression(this.meta);
+    soundEngine.playUiClick();
+    this.emitHud();
+  }
+
+  public resetAltarOrigin(origin: OriginId): number {
+    const refund = getOriginSpentResource(this.meta.altarUnlocked, origin);
+    if (refund <= 0) return 0;
+    const resKey = TRI_ORIGIN_ALTARS[origin].resourceKey;
+    this.meta[resKey] += refund;
+
+    const nextUnlocked: AltarNodeLevels = { ...this.meta.altarUnlocked };
+    const nextActive: AltarNodeLevels = { ...this.meta.altarActive };
+    for (const node of TRI_ORIGIN_NODES) {
+      if (node.origin === origin) {
+        delete nextUnlocked[node.id];
+        delete nextActive[node.id];
+      }
+    }
+    this.meta.altarUnlocked = nextUnlocked;
+    this.meta.altarActive = nextActive;
+    this.meta.altarPresets = {
+      ...this.meta.altarPresets,
+      [origin]: [{}, {}, {}],
+    };
+    saveMetaProgression(this.meta);
+    soundEngine.playUiClick();
+    this.emitHud();
+    return refund;
   }
 
   public canSwitchWeaponNow(): boolean {
@@ -682,6 +999,8 @@ export class GameEngine {
     this.portalOpen = false;
     this.altarUsed = false;
     this.restUsed = false;
+    this.rewardAltarAvailable = false;
+    this.rewardChestAvailable = false;
     this.draftPrompted = false;
     this.draftWaitTimer = 0;
 
@@ -703,68 +1022,52 @@ export class GameEngine {
     this.setupRoomProps(def.theme, def.type === 'combat' || def.type === 'elite');
     this.showBanner(`${def.floorName} · ${def.roomName}`, 2.4);
 
-    if (def.type === 'combat') {
-      if (index === 0) {
-        this.roomGraceTimer = 2.6;
-        this.showBanner(`${def.floorName} · ${def.roomName}（敌人即将苏醒）`, 2.6);
-        const s1 = this.spawnEnemy('skeleton', 240, 142, false);
-        const s2 = this.spawnEnemy('skeleton', 400, 142, false);
-        const a1 = this.spawnEnemy('archer', 320, 92, false);
-        s1.attackCooldown = 1.6;
-        s2.attackCooldown = 2.1;
-        a1.attackCooldown = 3.0;
-      } else {
-        this.roomGraceTimer = 0.6;
-        // Room 2+ random mechanic wave featuring bomber_bug & iron_shield
-        const roll = Math.random();
-        if (roll < 0.35) {
-          this.spawnEnemy('iron_shield', 290, 130, false);
-          this.spawnEnemy('bomber_bug', 180, 155, false);
-          this.spawnEnemy('bomber_bug', 460, 150, false);
-          this.spawnEnemy('priest', 410, 105, false);
-        } else if (roll < 0.7) {
-          this.spawnEnemy('butcher', 320, 128, false);
-          this.spawnEnemy('bomber_bug', 195, 160, false);
-          this.spawnEnemy('iron_shield', 445, 142, false);
-        } else {
-          this.spawnEnemy('iron_shield', 230, 135, false);
-          this.spawnEnemy('bomber_bug', 320, 105, false);
-          this.spawnEnemy('skeleton', 410, 165, false);
-          this.spawnEnemy('archer', 480, 110, false);
-        }
-      }
-      if (this.hasAbyssPact('reinforcement_raid')) {
-        const extraCount = index === 0 ? 1 : 1 + (Math.random() < 0.55 ? 1 : 0);
-        for (let r = 0; r < extraCount; r++) {
-          const extraKind: EnemyKind = Math.random() < 0.55 ? 'bomber_bug' : 'iron_shield';
-          const rx = r === 0 ? 175 : 465;
-          const ry = r === 0 ? 128 : 138;
-          const spawned = this.spawnEnemy(extraKind, rx, ry, false);
-          if (index === 0) spawned.attackCooldown = 2.4;
-        }
-      }
-    } else if (def.type === 'altar') {
+    // Synced 5-room wave sequence (RoomController.gd ROOM_WAVES)
+    if (index === 0) {
+      // Room 1/5: 2 melee, 0 ranged warm-up
+      this.roomGraceTimer = 2.6;
+      this.showBanner(`${def.floorName} · ${def.roomName}（敌人即将苏醒）`, 2.6);
+      const s1 = this.spawnEnemy('skeleton', 240, 138, false);
+      const s2 = this.spawnEnemy('skeleton', 400, 138, false);
+      s1.attackCooldown = 1.6;
+      s2.attackCooldown = 2.1;
+    } else if (index === 1) {
+      // Room 2/5: 2 melee, 1 ranged
+      this.roomGraceTimer = 0.6;
+      this.spawnEnemy('skeleton', 225, 146, false);
+      this.spawnEnemy('iron_shield', 405, 138, false);
+      this.spawnEnemy('archer', 320, 96, false);
+    } else if (index === 2) {
+      // Room 3/5: 3 melee, 1 ranged
+      this.roomGraceTimer = 0.5;
+      this.spawnEnemy('skeleton', 210, 152, false);
+      this.spawnEnemy('butcher', 325, 128, false);
+      this.spawnEnemy('bomber_bug', 445, 150, false);
+      this.spawnEnemy('archer', 320, 96, false);
+    } else if (index === 3) {
+      // Room 4/5: 2 elite melee, 2 ranged
+      this.roomGraceTimer = 0.5;
+      this.spawnEnemy('butcher', 245, 138, true);
+      this.spawnEnemy('iron_shield', 395, 138, true);
+      this.spawnEnemy('archer', 185, 102, false);
+      this.spawnEnemy('priest', 455, 102, false);
+    } else if (index === 4) {
+      // Room 5/5: Boss Fallen Captain
       this.roomGraceTimer = 0;
-      this.roomCleared = true;
-      this.portalOpen = false; // Opens after altar interaction or player can interact
-    } else if (def.type === 'rest') {
-      this.roomCleared = true;
-      this.portalOpen = false;
-    } else if (def.type === 'boss') {
-      if (def.floor === 1) {
-        this.spawnEnemy('boss_paladin', LOGICAL_WIDTH / 2, 128, false);
-        soundEngine.playBossRoar();
-      } else {
-        this.spawnEnemy('boss_wolf_king', LOGICAL_WIDTH / 2, 128, false);
-        soundEngine.playBossRoar();
+      this.spawnEnemy('boss_paladin', LOGICAL_WIDTH / 2, 126, false);
+      soundEngine.playBossRoar();
+    }
+
+    // Abyss Pact: PACT_AMBUSH (reinforcement_raid) adds +1..2 melee foes to non-boss rooms
+    if (index < 4 && this.hasAbyssPact('reinforcement_raid')) {
+      const extraCount = index === 0 ? 1 : 1 + (Math.random() < 0.55 ? 1 : 0);
+      for (let r = 0; r < extraCount; r++) {
+        const extraKind: EnemyKind = Math.random() < 0.55 ? 'bomber_bug' : 'iron_shield';
+        const rx = r === 0 ? 175 : 465;
+        const ry = r === 0 ? 124 : 132;
+        const spawned = this.spawnEnemy(extraKind, rx, ry, false);
+        if (index === 0) spawned.attackCooldown = 2.4;
       }
-    } else if (def.type === 'elite') {
-      this.spawnEnemy('butcher', 235, 135, true);
-      this.spawnEnemy('iron_shield', 390, 128, true);
-      this.spawnEnemy('bomber_bug', 315, 102, false);
-      this.spawnEnemy('priest', 425, 115, false);
-      this.spawnEnemy('archer', 175, 105, false);
-      this.spawnEnemy('skeleton', 330, 165, true);
     }
 
     this.emitHud();
@@ -850,6 +1153,9 @@ export class GameEngine {
     const pollutionTier = this.getCurseTier();
     const hpScale = pollutionTier > 0 ? 1 + pollutionTier * 0.08 : 1;
     maxHp = Math.round(maxHp * hpScale);
+    if (isBoss && this.hasAbyssPact('demon_awakening')) {
+      maxHp = Math.round(maxHp * 1.3);
+    }
 
     const initialShield =
       this.hasAbyssPact('iron_bastion') && (finalIsElite || kind === 'iron_shield')
@@ -1385,7 +1691,9 @@ export class GameEngine {
 
     const prev = this.meta.loadout[targetSlot];
     this.meta.stash.splice(idx, 1);
-    if (prev) this.meta.stash.unshift(prev);
+    if (prev && !this.meta.stash.some((g) => g.id === prev.id)) {
+      this.meta.stash.unshift(prev);
+    }
     this.meta.loadout[targetSlot] = item;
     saveMetaProgression(this.meta);
     this.emitHud();
@@ -1395,7 +1703,9 @@ export class GameEngine {
     const item = this.meta.loadout[slot];
     if (!item) return;
     this.meta.loadout[slot] = null;
-    this.meta.stash.unshift(item);
+    if (!this.meta.stash.some((g) => g.id === item.id)) {
+      this.meta.stash.unshift(item);
+    }
     saveMetaProgression(this.meta);
     this.emitHud();
   }
@@ -1612,8 +1922,10 @@ export class GameEngine {
 
   private addCurse(amount: number) {
     if (amount <= 0) return;
+    const dmnU2 = this.getAltarLevel('DMN_U2');
+    const adjusted = dmnU2 > 0 ? Math.max(1, Math.round(amount * (1 - dmnU2 * 0.15))) : amount;
     const prevTier = this.getCurseTier();
-    this.player.curse = Math.min(100, this.player.curse + amount);
+    this.player.curse = Math.min(100, this.player.curse + adjusted);
     // Mechanism: pact_crit_ramp (+2% crit per pact/curse trigger, max 10%)
     if (this.hasMechanism('pact_crit_ramp') && this.player.pactCritBonus < 10) {
       this.player.pactCritBonus = Math.min(10, this.player.pactCritBonus + 2);
@@ -1806,8 +2118,9 @@ export class GameEngine {
         }
         if (dist < 18) {
           if (d.kind === 'soul') {
-            this.player.soulsEarned += d.amount;
-            this.meta.souls += d.amount;
+            const soulGain = Math.max(1, Math.round(d.amount * (1 + this.getAltarLevel('DMN_S4') * 0.1)));
+            this.player.soulsEarned += soulGain;
+            this.meta.souls += soulGain;
             saveMetaProgression(this.meta);
             soundEngine.playLootPickup('soul');
             this.spawnBurst(d.x, d.y, '#fbbf24', 5, 45);
@@ -1984,7 +2297,7 @@ export class GameEngine {
     const p = this.player;
     if (amount <= 0 || p.demonUltTimer > 0 || p.actionState === 'dead') return;
     const prev = p.demonGauge;
-    const mult = p.upgrades.includes('DMN_01') ? 1.3 : 1.0;
+    const mult = (p.upgrades.includes('DMN_01') ? 1.3 : 1.0) * (1 + this.getAltarLevel('DMN_U1') * 0.1);
     p.demonGauge = Math.min(100, p.demonGauge + amount * mult);
     if (prev < 100 && p.demonGauge >= 100) {
       soundEngine.playDemonUltReady();
@@ -2000,8 +2313,9 @@ export class GameEngine {
     // Cancel any ongoing windup/recovery/charge cleanly for instant responsive cast
     soundEngine.cancelHeavyCharge();
     p.demonGauge = 0;
-    p.demonUltDuration = 8.0;
-    p.demonUltTimer = 8.0;
+    const ultBaseDur = 8.0 + (this.getAltarLevel('DMN_U5') > 0 ? 2.0 : 0);
+    p.demonUltDuration = ultBaseDur;
+    p.demonUltTimer = ultBaseDur;
     p.demonUltBonusTime = 0;
     p.actionState = 'idle';
     p.actionTimer = 0;
@@ -2053,7 +2367,9 @@ export class GameEngine {
 
     // Cataclysm AoE blast around player (DMN_01 boosts radius by +35%)
     const floor = DUNGEON_ROOMS[this.roomIndex]?.floor ?? 1;
-    const blastDmg = 68 + floor * 12;
+    const blastDmg = Math.round(
+      (68 + floor * 12) * (1 + this.getAltarLevel('DMN_U4') * 0.18 + this.getAltarLevel('DMN_U3') * 0.1)
+    );
     const blastRadius = Math.round(128 * (p.upgrades.includes('DMN_01') ? 1.35 : 1.0));
     const ultAttackId = this.nextAttackId++;
     for (const e of this.enemies) {
@@ -2081,6 +2397,19 @@ export class GameEngine {
       return;
     }
 
+    if (this.roomCleared && (this.rewardAltarAvailable || this.rewardChestAvailable)) {
+      const altarDist = Math.hypot(this.player.x - (LOGICAL_WIDTH / 2 - 76), this.player.y - 162);
+      const chestDist = Math.hypot(this.player.x - (LOGICAL_WIDTH / 2 + 76), this.player.y - 162);
+      if (this.rewardAltarAvailable && altarDist < 72 && (!this.rewardChestAvailable || altarDist <= chestDist)) {
+        this.claimRewardAltar();
+        return;
+      }
+      if (this.rewardChestAvailable && chestDist < 72) {
+        this.claimRewardChest();
+        return;
+      }
+    }
+
     const def = DUNGEON_ROOMS[this.roomIndex];
     if (def.type === 'altar' && !this.altarUsed) {
       const dist = Math.hypot(this.player.x - LOGICAL_WIDTH / 2, this.player.y - 145);
@@ -2106,6 +2435,28 @@ export class GameEngine {
         this.loadRoom(this.roomIndex + 1);
       }
     }
+  }
+
+  public claimRewardAltar() {
+    if (this.screen !== 'PLAYING' || !this.roomCleared || !this.rewardAltarAvailable) return;
+    this.rewardAltarAvailable = false;
+    this.spawnBurst(LOGICAL_WIDTH / 2 - 76, 152, '#fde047', 18, 105);
+    soundEngine.playOathFulfilled();
+    this.openDraftModal();
+  }
+
+  public claimRewardChest() {
+    if (this.screen !== 'PLAYING' || !this.roomCleared || !this.rewardChestAvailable) return;
+    this.rewardChestAvailable = false;
+    const bonusSouls = this.player.upgrades.includes('CRS_01') ? 60 : 40;
+    this.addCurse(25);
+    this.meta.souls += bonusSouls;
+    this.player.soulsEarned += bonusSouls;
+    saveMetaProgression(this.meta);
+    this.spawnBurst(LOGICAL_WIDTH / 2 + 76, 152, '#f43f5e', 20, 118);
+    this.addFloatingText(this.player.x, this.player.y - 26, `腐蚀 +25 · 魂晶 +${bonusSouls}`, '#fb7185', 11, true);
+    soundEngine.playLootDrop('cursed');
+    this.openDraftModal();
   }
 
   private getNextComboStep(): AttackStep {
@@ -2176,6 +2527,12 @@ export class GameEngine {
   }
 
   private isNearInteractable(): boolean {
+    if (this.roomCleared && this.rewardAltarAvailable) {
+      if (Math.hypot(this.player.x - (LOGICAL_WIDTH / 2 - 76), this.player.y - 162) < 72) return true;
+    }
+    if (this.roomCleared && this.rewardChestAvailable) {
+      if (Math.hypot(this.player.x - (LOGICAL_WIDTH / 2 + 76), this.player.y - 162) < 72) return true;
+    }
     const def = DUNGEON_ROOMS[this.roomIndex];
     if (def.type === 'altar' && !this.altarUsed) {
       return Math.hypot(this.player.x - LOGICAL_WIDTH / 2, this.player.y - 145) < 85;
@@ -2338,7 +2695,11 @@ export class GameEngine {
     const p = this.player;
 
     if (step === 'DODGE') {
-      const swiftMeta = 1 - this.meta.upgrades.swiftStep * 0.06;
+      const swiftMeta =
+        (1 - this.meta.upgrades.swiftStep * 0.06) *
+        (1 - this.getAltarLevel('DIV_A3') * 0.06) *
+        (1 - this.getAltarLevel('DMN_S2') * 0.06) *
+        (1 - this.getAltarLevel('BST_H2') * 0.06);
       const swiftRelic = p.upgrades.includes('relic_swift_step') ? 0.8 : 1;
       const nightfallMult = p.upgrades.includes('SHD_06') ? 0.5 : 1;
       const echoTax = p.upgrades.includes('curse_abyss_echo') ? 0.1 : 0;
@@ -2373,7 +2734,9 @@ export class GameEngine {
       p.actionDuration = 0.22;
       p.actionTimer = 0.22;
       // CRS_05 Thorn Crown removes dodge i-frames (grants 50% DR in damagePlayer instead)
-      p.invulnTimer = p.upgrades.includes('CRS_05') ? 0 : 0.24;
+      p.invulnTimer = p.upgrades.includes('CRS_05')
+        ? 0
+        : 0.24 + (this.getAltarLevel('BST_H5') > 0 ? 0.06 : 0);
       p.dodgeFulfilledThisDash = false;
       p.dashHitEnemyIds = [];
       p.comboStep = 0;
@@ -2381,6 +2744,10 @@ export class GameEngine {
       p.bufferedAction = null;
       p.isDashStrike = false;
 
+      // DMN_S5 暗影分身: dodge primes shadow crit ready
+      if (this.getAltarLevel('DMN_S5') > 0) {
+        p.ghostCritReady = true;
+      }
       // SHD_01 Ghost Step: +30% move speed for 2s & next basic attack +40% crit
       if (p.upgrades.includes('SHD_01')) {
         p.ghostStepTimer = 2.0;
@@ -2446,8 +2813,11 @@ export class GameEngine {
     }
 
     // Sacred Oath Judgment Blade replacement
+    this.sacredJudgmentActiveHit = false;
+    this.wolfEnhancedActiveHit = false;
     if (p.form === 'sacred' && p.oathState === 'judgment' && (step === 'L1' || step === 'L2' || step === 'L3')) {
       spec = { ...SACRED_JUDGMENT_ATTACK };
+      this.sacredJudgmentActiveHit = true;
       p.oathState = 'waiting';
       p.oathTimer = 0;
     }
@@ -2464,6 +2834,7 @@ export class GameEngine {
         shake: 7.5,
         isHeavy: true,
       };
+      this.wolfEnhancedActiveHit = true;
       p.enhancedReady = false;
       p.instinctStacks = 0;
       p.instinctTimer = 0;
@@ -2624,10 +2995,23 @@ export class GameEngine {
         if (dist < 145) {
           p.dodgeFulfilledThisDash = true;
           p.oathState = 'judgment';
-          const bonusWin = p.upgrades.includes('beh_oath_echo') ? 3.6 : SACRED_JUDGMENT_WINDOW;
+          const bonusWin =
+            (p.upgrades.includes('beh_oath_echo') ? 3.6 : SACRED_JUDGMENT_WINDOW) +
+            this.getAltarLevel('DIV_J3') * 0.5;
           p.oathTimer = bonusWin;
+          const divA4Shield = this.getAltarLevel('DIV_A4') * 12;
+          if (divA4Shield > 0) {
+            p.shield += divA4Shield;
+            p.shieldTimer = Math.max(p.shieldTimer, 10);
+            this.addFloatingText(p.x, p.y - 38, `圣盾 +${divA4Shield}`, '#D8B86B', 9);
+          }
+          const divO3Heal = this.getAltarLevel('DIV_O3') * 4;
+          if (divO3Heal > 0) {
+            this.healPlayer(divO3Heal);
+            this.addFloatingText(p.x, p.y - 50, `誓约回血 +${divO3Heal}`, '#fde047', 9);
+          }
           soundEngine.playOathFulfilled();
-          this.spawnBurst(p.x, p.y, '#fde047', 16, 85);
+          this.spawnBurst(p.x, p.y, '#D8B86B', 16, 85);
           this.addFloatingText(p.x, p.y - 24, '誓约履行 · 审判就绪', '#fde047', 11, true);
           break;
         }
@@ -2856,6 +3240,10 @@ export class GameEngine {
       if (p.demonUltTimer <= 0) {
         soundEngine.playDemonUltEnd();
         this.addFloatingText(p.x, p.y - 26, '魔魂归寂', '#a8a29e', 10);
+        if (this.getAltarLevel('DMN_U5') > 0) {
+          p.demonGauge = Math.min(100, p.demonGauge + 15);
+          this.addFloatingText(p.x, p.y - 52, '魔王真身 · 返还15魔魂', '#fbbf24', 9);
+        }
         // DMN_04 Demon Lord Descends tradeoff: +15 Corruption when Demon Ult ends
         if (p.upgrades.includes('DMN_04')) {
           this.addCurse(15);
@@ -2918,8 +3306,18 @@ export class GameEngine {
         p.contractCurse?.key === 'frenzy_pact' ? (p.contractCurse.devoured ? 1.4 : 1.2) : 1;
       const ghostMoveMult = p.ghostStepTimer > 0 ? 1.3 : 1;
       const ultMoveMult = p.demonUltTimer > 0 ? 1.22 : 1;
+      const skillMoveMult =
+        1 +
+        this.getAltarLevel('DIV_O2') * 0.05 +
+        this.getAltarLevel('DMN_S3') * 0.06 +
+        this.getAltarLevel('BST_H1') * 0.04 +
+        (p.form === 'wolf' && this.getAltarLevel('BST_H5') > 0 ? 0.1 : 0);
       const baseSpeed =
-        (p.form === 'wolf' ? 142 : p.form === 'demon' ? 124 : 132) * frenzyMoveMult * ghostMoveMult * ultMoveMult;
+        (p.form === 'wolf' ? 142 : p.form === 'demon' ? 124 : 132) *
+        frenzyMoveMult *
+        ghostMoveMult *
+        ultMoveMult *
+        skillMoveMult;
       const moveLen = Math.hypot(mx, my);
       if (moveLen > 0.05) {
         const clamped = Math.min(1, moveLen);
@@ -3025,6 +3423,11 @@ export class GameEngine {
       p.vy *= Math.pow(0.02, dt);
       p.actionTimer = Math.max(0, p.actionTimer - dt);
       if (p.actionTimer <= 0 && this.screen === 'PLAYING') {
+        const defeatBase = this.roomIndex * 8;
+        if (defeatBase > 0) {
+          this.awardOriginResources(defeatBase, this.player.form);
+          saveMetaProgression(this.meta);
+        }
         this.resetCameraEffects();
         this.finalizeLockboxExtraction(false);
         this.screen = 'GAME_OVER';
@@ -3180,8 +3583,19 @@ export class GameEngine {
         gearCritRateAdd += bounds.current / 100;
       }
     }
-    const outerAtkAdd = this.meta.upgrades.keenEdge * 0.04 + gearAtkAdd;
-    const outerCritRateAdd = (p.pactCritBonus > 0 ? p.pactCritBonus / 100 : 0) + gearCritRateAdd;
+    const outerAtkAdd =
+      this.meta.upgrades.keenEdge * 0.04 +
+      this.getAltarLevel('DIV_J1') * 0.03 +
+      this.getAltarLevel('DMN_W1') * 0.04 +
+      this.getAltarLevel('BST_C1') * 0.03 +
+      gearAtkAdd;
+    const outerCritRateAdd =
+      (p.pactCritBonus > 0 ? p.pactCritBonus / 100 : 0) +
+      this.getAltarLevel('DIV_J4') * 0.04 +
+      this.getAltarLevel('DMN_W4') * 0.04 +
+      this.getAltarLevel('BST_H4') * 0.04 +
+      (this.sacredJudgmentActiveHit && this.getAltarLevel('DIV_O5') > 0 ? 0.15 : 0) +
+      gearCritRateAdd;
     const step2Outer = step1Base * (1 + outerAtkAdd);
 
     const blessingMult = this.getBlessingPowerMult();
@@ -3196,16 +3610,35 @@ export class GameEngine {
     if (p.upgrades.includes('beh_flank_hunt') && isFlankOrBack) {
       innerDmgBonus += 0.32;
     }
+    if (isFlankOrBack) {
+      innerDmgBonus += this.getAltarLevel('BST_H3') * 0.1;
+    }
+    if (p.form === 'wolf') {
+      innerDmgBonus += this.getAltarLevel('BST_C2') * 0.1;
+    }
+    if (this.sacredJudgmentActiveHit) {
+      innerDmgBonus += this.getAltarLevel('DIV_J4') * 0.12;
+      if (this.getAltarLevel('DIV_O5') > 0) innerDmgBonus += 0.2;
+    }
+    if (this.wolfEnhancedActiveHit && this.getAltarLevel('BST_C5') > 0) {
+      innerDmgBonus += 0.25;
+    }
     if (p.upgrades.includes('BLD_03') && p.hp < p.maxHp * 0.5) {
       innerDmgBonus += 0.15 * blessingMult;
     }
     const step3Inner = step2Outer * (1 + innerDmgBonus);
 
     let innerCritRate = 0;
-    let innerCritDmg = 0;
+    let innerCritDmg =
+      this.getAltarLevel('DIV_J2') * 0.12 +
+      this.getAltarLevel('DMN_W4') * 0.1 +
+      this.getAltarLevel('BST_C4') * 0.12;
     if (p.ghostCritReady) {
       p.ghostCritReady = false;
       innerCritRate += 0.4 * blessingMult;
+      if (this.getAltarLevel('DMN_S5') > 0) {
+        innerCritDmg += 0.3;
+      }
     }
     if (p.upgrades.includes('SHD_02') && isFlankOrBack) {
       innerCritDmg += 0.5 * blessingMult;
@@ -3213,6 +3646,11 @@ export class GameEngine {
 
     // 4. Independent Multipliers (Target Vulnerability × Curse Leverage × Crit)
     let independentMult = 1.0;
+
+    if (this.sacredJudgmentActiveHit && this.getAltarLevel('DIV_J5') > 0) {
+      independentMult *= 1.25;
+      this.spawnBurst(enemy.x, enemy.y, '#D8B86B', 14, 120);
+    }
 
     // SHD_03 Shadow Venom target vulnerability (independent multiplier)
     if (enemy.elements.shadowVulnTimer > 0) {
@@ -3233,9 +3671,9 @@ export class GameEngine {
     if (p.upgrades.includes('CRS_02')) {
       independentMult *= 1.45;
     }
-    // Active Demon Transformation Ultimate (+35% final damage)
+    // Active Demon Transformation Ultimate (+35% final damage, +DMN_U3)
     if (p.demonUltTimer > 0) {
-      independentMult *= 1.35;
+      independentMult *= 1.35 * (1 + this.getAltarLevel('DMN_U3') * 0.1);
     }
 
     // Unified clamped crit rate (base 5% + outer + inner + curse)
@@ -3677,7 +4115,9 @@ export class GameEngine {
 
     const kbResist = enemy.isBoss ? 0.18 : enemy.kind === 'butcher' ? 0.45 : 1;
     let didBreak = false;
-    const staggerMult = this.player.upgrades.includes('beh_heavy_break') ? 1.5 : 1;
+    const staggerMult =
+      (this.player.upgrades.includes('beh_heavy_break') ? 1.5 : 1) *
+      (1 + this.getAltarLevel('BST_B4') * 0.15);
     const staggerAdd = (isHeavy ? 32 : 12) * staggerMult;
     enemy.staggerGauge += staggerAdd;
     if (enemy.staggerGauge >= enemy.maxStagger && enemy.state !== 'stagger') {
@@ -3852,10 +4292,9 @@ export class GameEngine {
         this.recordBestiaryDrop(enemy.kind, 'gear');
       }
 
-      // Bonus embers scaled by Abyss Depth (+15% per depth level)
-      const baseEmbers = enemy.isBoss ? 18 : enemy.isElite ? 5 : 1;
-      const emberGain = Math.max(1, Math.round(baseEmbers * (1 + abyssDepth * 0.15)));
-      this.meta.embers += emberGain;
+      // Three independent altar resources scaled by Abyss Depth (+15%/depth) & origin resource talents
+      const baseRes = enemy.isBoss ? 18 : enemy.isElite ? 5 : 1;
+      this.awardOriginResources(baseRes, this.player.form);
       saveMetaProgression(this.meta);
 
       // Abyss Pact: corruption_spread leaves a 3s dark-purple toxic fire pool on enemy death
@@ -3879,8 +4318,14 @@ export class GameEngine {
         this.addFloatingText(this.player.x, this.player.y - 38, '影袭重置!', '#c084fc', 9, true);
       }
 
-      // Kill lifesteal from Frenzy Heart / Blood Pact / Demon Avatar / BLD_02 / CRS_03
-      let killHeal = 0;
+      // Kill lifesteal from Frenzy Heart / Blood Pact / Demon Avatar / BLD_02 / CRS_03 / Altars
+      let killHeal =
+        this.getAltarLevel('DMN_W3') * 2 +
+        this.getAltarLevel('BST_C3') * 2 +
+        (this.getAltarLevel('BST_B5') > 0 ? 3 : 0);
+      if (this.getAltarLevel('BST_B5') > 0) {
+        this.addDemonGauge(4);
+      }
       if (this.player.upgrades.includes('curse_frenzy_heart')) killHeal += 4;
       if (this.player.upgrades.includes('CRS_03')) killHeal += 2;
       if (this.player.upgrades.includes('BLD_02') && (enemy.elements.bleedTimer > 0 || enemy.elements.bleedStacks > 0)) {
@@ -4119,7 +4564,12 @@ export class GameEngine {
           const stacks = Math.max(1, el.bleedStacks);
           const vulnMult = 1 + (el.bleedVulnStacks ?? 0) * 0.08 * this.getBlessingPowerMult();
           const dotCrit = this.player.upgrades.includes('BLD_06') && Math.random() <= 0.25;
-          const dotDmg = Math.round(6 * stacks * vulnMult * this.getBlessingPowerMult() * (dotCrit ? 1.5 : 1));
+          const bleedTalentMult =
+            (1 + this.getAltarLevel('DMN_W2') * 0.15 + this.getAltarLevel('BST_C2') * 0.1) *
+            (this.getAltarLevel('DMN_W5') > 0 ? 1.25 : 1.0);
+          const dotDmg = Math.round(
+            6 * stacks * vulnMult * this.getBlessingPowerMult() * bleedTalentMult * (dotCrit ? 1.5 : 1)
+          );
           this.damageEnemy(e, dotDmg, 0, 0, false, dotCrit, 0, 'bleed');
         }
         if (el.bleedTimer <= 0) {
@@ -4734,12 +5184,6 @@ export class GameEngine {
     if (e.currentMove === 'phase_shift') {
       e.bossInvuln = false;
       e.phase = 2;
-      if (this.hasAbyssPact('demon_awakening')) {
-        const bonus = Math.round(e.maxHp * 0.3);
-        e.maxHp += bonus;
-        e.hp += bonus;
-        this.addFloatingText(e.x, e.y - 44, `魔神觉醒 +${bonus} HP`, '#FF1E42', 12, true, true);
-      }
       e.state = 'chase';
       e.attackCooldown = 0.45;
       this.spawnBurst(e.x, e.y, '#e879f9', 26, 155);
@@ -5050,6 +5494,10 @@ export class GameEngine {
     if (p.ironGuardTimer > 0) {
       dmg *= 0.65;
     }
+    const divO4Lv = this.getAltarLevel('DIV_O4');
+    if (divO4Lv > 0) {
+      dmg *= Math.max(0.5, 1 - divO4Lv * 0.06);
+    }
     // Demon Pact recovery vulnerability warning (subtle clarity)
     const inPactRecovery = p.form === 'demon' && p.pactDebtTimer > 0 && p.actionState === 'recovery';
     let finalDmg = Math.max(1, Math.round(dmg));
@@ -5274,37 +5722,52 @@ export class GameEngine {
 
     if (!this.roomCleared && !alive) {
       this.roomCleared = true;
+      if (this.getAltarLevel('DIV_A5') > 0) {
+        const halfHp = Math.ceil(this.player.maxHp * 0.5);
+        if (this.player.hp < halfHp) {
+          const heal = halfHp - this.player.hp;
+          this.healPlayer(heal);
+          this.addFloatingText(this.player.x, this.player.y - 38, `不灭圣域 +${heal} HP`, '#D8B86B', 11, true);
+        }
+      }
+      const bstB3Lv = this.getAltarLevel('BST_B3');
+      if (bstB3Lv > 0) {
+        const heal = Math.round(this.player.maxHp * (0.08 * bstB3Lv));
+        if (heal > 0) {
+          this.healPlayer(heal);
+          this.addFloatingText(this.player.x, this.player.y - 52, `野性复苏 +${heal} HP`, '#84965B', 10, true);
+        }
+      }
       if (this.roomIndex === DUNGEON_ROOMS.length - 1) {
-        // Final Boss Defeated -> Victory!
+        // Final Boss Defeated -> Victory! Award all 3 independent altar resources
         const abyssDepth = this.getAbyssDepth();
         this.meta.runsCompleted += 1;
         const victorySouls = Math.round(50 * (1 + abyssDepth * 0.15));
-        const victoryEmbers = Math.round(20 * (1 + abyssDepth * 0.15));
         this.meta.souls += victorySouls;
-        this.meta.embers += victoryEmbers;
         this.player.soulsEarned += victorySouls;
+        this.awardOriginResources(50, this.player.form);
         this.checkAchievements();
         saveMetaProgression(this.meta);
-        this.draftWaitTimer = 0.85;
+        this.draftWaitTimer = 1.5;
       } else {
-        this.draftWaitTimer = 0.55;
-        this.showBanner('区域已肃清', 1.6);
+        // Spawn both room-clear rewards & immediately open the northern portal
+        this.rewardAltarAvailable = true;
+        this.rewardChestAvailable = true;
+        this.portalOpen = true;
+        this.draftPrompted = true;
+        this.showBanner('区域已肃清 · 可领取净化祭坛与恶魔宝箱，或步入传送门', 3.0);
       }
       this.emitHud();
     }
 
-    if (this.roomCleared && !this.portalOpen && !this.draftPrompted && (def.type === 'combat' || def.type === 'elite' || def.type === 'boss')) {
+    if (this.roomCleared && !this.draftPrompted && this.roomIndex === DUNGEON_ROOMS.length - 1) {
       this.draftWaitTimer -= dt;
       if (this.draftWaitTimer <= 0) {
         this.draftPrompted = true;
-        if (this.roomIndex === DUNGEON_ROOMS.length - 1) {
-          this.finalizeLockboxExtraction(true);
-          this.screen = 'VICTORY';
-          this.heldKeys.clear();
-          this.emitHud();
-        } else {
-          this.openDraftModal();
-        }
+        this.finalizeLockboxExtraction(true);
+        this.screen = 'VICTORY';
+        this.heldKeys.clear();
+        this.emitHud();
       }
     }
 
@@ -5919,6 +6382,9 @@ export class GameEngine {
       roomName: def.roomName,
       roomType: def.type,
       roomCleared: this.roomCleared,
+      rewardAltarAvailable: this.rewardAltarAvailable,
+      rewardChestAvailable: this.rewardChestAvailable,
+      rewardChestSouls: p.upgrades.includes('CRS_01') ? 60 : 40,
       soulsEarned: p.soulsEarned,
       kills: p.kills,
       instinctStacks: p.instinctStacks,
@@ -5995,6 +6461,11 @@ export class GameEngine {
       achievementToast: this.achievementToast,
       abyssDepth: this.getAbyssDepth(),
       abyssPacts: [...(this.meta.abyssPacts ?? [])],
+      altarSnapshotPoints: {
+        divine: getOriginActivePoints(this.runTalentSnapshot, 'divine'),
+        demon: getOriginActivePoints(this.runTalentSnapshot, 'demon'),
+        beast: getOriginActivePoints(this.runTalentSnapshot, 'beast'),
+      },
       gamepadConnected: this.gamepadConnected,
       hitboxDebug: this.settings.hitboxDebug,
     };

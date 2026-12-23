@@ -4,7 +4,7 @@ import { GameHUD } from './components/GameHUD';
 import { Modals } from './components/Modals';
 import { TitleScreen } from './components/TitleScreen';
 import { GameEngine } from './game/engine';
-import { AbyssPactKey, AccessibilitySettings, HudSnapshot, LoadoutSlot, MetaProgression, PowerForm, WeaponType } from './game/types';
+import { AbyssPactKey, AccessibilitySettings, AltarNodeId, HudSnapshot, LoadoutSlot, MetaProgression, OriginId, PowerForm, WeaponType } from './game/types';
 
 export default function App() {
   const engineRef = useRef<GameEngine | null>(null);
@@ -225,6 +225,48 @@ export default function App() {
     syncMetaAndSettings();
   }, [syncMetaAndSettings]);
 
+  const handleUnlockAltarNode = useCallback((id: AltarNodeId) => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.unlockAltarNode(id);
+    syncMetaAndSettings();
+  }, [syncMetaAndSettings]);
+
+  const handleToggleAltarNodeActive = useCallback((id: AltarNodeId, delta: 1 | -1) => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.toggleAltarNodeActive(id, delta);
+    syncMetaAndSettings();
+  }, [syncMetaAndSettings]);
+
+  const handleSaveAltarPreset = useCallback((origin: OriginId, slotIdx: 0 | 1 | 2) => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.saveAltarPreset(origin, slotIdx);
+    syncMetaAndSettings();
+  }, [syncMetaAndSettings]);
+
+  const handleApplyAltarPreset = useCallback((origin: OriginId, slotIdx: 0 | 1 | 2) => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.applyAltarPreset(origin, slotIdx);
+    syncMetaAndSettings();
+  }, [syncMetaAndSettings]);
+
+  const handleClearAltarActive = useCallback((origin: OriginId) => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.clearOriginActive(origin);
+    syncMetaAndSettings();
+  }, [syncMetaAndSettings]);
+
+  const handleResetAltarOrigin = useCallback((origin: OriginId) => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.resetAltarOrigin(origin);
+    syncMetaAndSettings();
+  }, [syncMetaAndSettings]);
+
   const handleToggleMute = useCallback(() => {
     const engine = engineRef.current;
     if (!engine) return;
@@ -259,6 +301,12 @@ export default function App() {
           onMarkDialogueSeen={handleMarkDialogueSeen}
           onClaimAchievement={handleClaimAchievement}
           onToggleAbyssPact={handleToggleAbyssPact}
+          onUnlockAltarNode={handleUnlockAltarNode}
+          onToggleAltarNodeActive={handleToggleAltarNodeActive}
+          onSaveAltarPreset={handleSaveAltarPreset}
+          onApplyAltarPreset={handleApplyAltarPreset}
+          onClearAltarActive={handleClearAltarActive}
+          onResetAltarOrigin={handleResetAltarOrigin}
           onUpdateSettings={handleUpdateSettings}
         />
       )}
@@ -275,6 +323,8 @@ export default function App() {
           onPause={() => engineRef.current?.setScreen(hud.screen === 'PAUSED' ? 'PLAYING' : 'PAUSED')}
           onTriggerUlt={() => engineRef.current?.triggerDemonUltimate()}
           onSwitchWeapon={(w) => engineRef.current?.switchWeapon(w)}
+          onClaimRewardAltar={() => engineRef.current?.claimRewardAltar()}
+          onClaimRewardChest={() => engineRef.current?.claimRewardChest()}
         />
       )}
 

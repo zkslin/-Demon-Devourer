@@ -1250,6 +1250,118 @@ function drawRoomFeatures(ctx: CanvasRenderingContext2D, engine: GameEngine) {
     ctx.restore();
   }
 
+  // Room-Clear Dual Rewards: Purification Altar (left) & Demon Curse Chest (right)
+  if (engine.screen === 'PLAYING' && engine.roomCleared && (engine.rewardAltarAvailable || engine.rewardChestAvailable)) {
+    const ry = 162;
+
+    if (engine.rewardAltarAvailable) {
+      const ax = cx - 76;
+      const pulse = 0.65 + 0.35 * Math.sin(engine.time * 4.2);
+      ctx.save();
+      // Shadow & stepped plinth
+      ctx.fillStyle = 'rgba(0,0,0,0.52)';
+      ctx.beginPath();
+      ctx.ellipse(ax, ry + 10, 26, 11, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#2a2433';
+      ctx.strokeStyle = '#C8A878';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(ax, ry + 5, 22, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Golden rune halo
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const ag = ctx.createRadialGradient(ax, ry - 10, 2, ax, ry - 10, 32);
+      ag.addColorStop(0, `rgba(253, 224, 71, ${(0.5 * pulse).toFixed(3)})`);
+      ag.addColorStop(1, 'rgba(253, 224, 71, 0)');
+      ctx.fillStyle = ag;
+      ctx.beginPath();
+      ctx.arc(ax, ry - 10, 32, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Floating ivory-gold crystal shard
+      const bob = Math.sin(engine.time * 3.8) * 2.5;
+      ctx.fillStyle = '#fef08a';
+      ctx.strokeStyle = '#0B0A0D';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(ax, ry - 26 + bob);
+      ctx.lineTo(ax + 7, ry - 12 + bob);
+      ctx.lineTo(ax, ry - 1 + bob);
+      ctx.lineTo(ax - 7, ry - 12 + bob);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      const distA = Math.hypot(engine.player.x - ax, engine.player.y - ry);
+      drawInteractPrompt(ctx, ax, ry - 36 + bob * 0.5, distA < 72 ? '[F] 净化祭坛' : '净化祭坛', distA < 72);
+      ctx.restore();
+    }
+
+    if (engine.rewardChestAvailable) {
+      const bx = cx + 76;
+      const pulse = 0.65 + 0.35 * Math.sin(engine.time * 5.0 + 1.2);
+      ctx.save();
+      // Shadow & cursed ring
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      ctx.beginPath();
+      ctx.ellipse(bx, ry + 10, 24, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = `rgba(225, 29, 72, ${(0.38 + pulse * 0.35).toFixed(3)})`;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.ellipse(bx, ry + 6, 25 + pulse * 3, 11 + pulse * 1.4, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Crimson-violet miasma glow
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const cg = ctx.createRadialGradient(bx, ry - 6, 2, bx, ry - 6, 32);
+      cg.addColorStop(0, `rgba(225, 29, 72, ${(0.46 * pulse).toFixed(3)})`);
+      cg.addColorStop(0.55, `rgba(157, 78, 221, ${(0.24 * pulse).toFixed(3)})`);
+      cg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.arc(bx, ry - 6, 32, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Heavy iron-bound demon chest body
+      ctx.fillStyle = '#23151e';
+      ctx.strokeStyle = '#0B0A0D';
+      ctx.lineWidth = 2;
+      ctx.fillRect(bx - 13, ry - 12, 26, 17);
+      ctx.strokeRect(bx - 13, ry - 12, 26, 17);
+
+      // Curved lid highlight
+      ctx.fillStyle = '#3b1d2e';
+      ctx.fillRect(bx - 14, ry - 16, 28, 6);
+      ctx.strokeRect(bx - 14, ry - 16, 28, 6);
+
+      // Forged gold/crimson straps & glowing lock sigil
+      ctx.fillStyle = '#C8A878';
+      ctx.fillRect(bx - 8, ry - 16, 2.5, 21);
+      ctx.fillRect(bx + 5.5, ry - 16, 2.5, 21);
+      ctx.fillStyle = '#FF1E42';
+      ctx.fillRect(bx - 3, ry - 11, 6, 6);
+      ctx.strokeStyle = '#0B0A0D';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx - 3, ry - 11, 6, 6);
+
+      const distB = Math.hypot(engine.player.x - bx, engine.player.y - ry);
+      drawInteractPrompt(ctx, bx, ry - 30 + Math.sin(engine.time * 4.6) * 1.5, distB < 72 ? '[F] 恶魔宝箱' : '恶魔宝箱', distB < 72);
+      ctx.restore();
+    }
+  }
+
   // Northern Archway Portal
   if (engine.screen === 'PLAYING' && engine.roomIndex < DUNGEON_ROOMS.length - 1) {
     const px = cx;

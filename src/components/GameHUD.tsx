@@ -20,6 +20,8 @@ interface GameHUDProps {
   onPause: () => void;
   onTriggerUlt: () => void;
   onSwitchWeapon: (weapon: WeaponType) => void;
+  onClaimRewardAltar: () => void;
+  onClaimRewardChest: () => void;
 }
 
 const CORRUPTION_EMBERS = [
@@ -55,6 +57,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   onPause,
   onTriggerUlt,
   onSwitchWeapon,
+  onClaimRewardAltar,
+  onClaimRewardChest,
 }) => {
   const hpPct = Math.max(0, Math.min(100, (hud.hp / hud.maxHp) * 100));
   const formInfo = FORM_META[hud.form];
@@ -604,6 +608,30 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             <span>[F] 收入恶魔收纳箱</span>
             <span className="text-[#9e9488]">局内不可穿戴</span>
           </div>
+        </div>
+      )}
+
+      {/* Room-Clear Dual Rewards: Purification Altar & Demon Curse Chest */}
+      {hud.screen === 'PLAYING' && (hud.rewardAltarAvailable || hud.rewardChestAvailable) && (
+        <div className="pointer-events-auto fixed bottom-24 left-1/2 -translate-x-1/2 flex flex-wrap items-center justify-center gap-3 z-20">
+          {hud.rewardAltarAvailable && (
+            <button
+              type="button"
+              onClick={onClaimRewardAltar}
+              className="gothic-iron-btn gothic-iron-btn-gold px-4 py-2 text-xs font-serif font-bold tracking-wide text-[#fef3c7] cursor-pointer whitespace-nowrap shadow-[0_8px_22px_rgba(0,0,0,0.72)]"
+            >
+              净化祭坛 · 祝福三选一
+            </button>
+          )}
+          {hud.rewardChestAvailable && (
+            <button
+              type="button"
+              onClick={onClaimRewardChest}
+              className="gothic-iron-btn gothic-iron-btn-blood px-4 py-2 text-xs font-serif font-bold tracking-wide text-[#ffe4e6] cursor-pointer whitespace-nowrap shadow-[0_8px_22px_rgba(0,0,0,0.72)]"
+            >
+              恶魔宝箱 · +25腐蚀 | 额外祝福 +{hud.rewardChestSouls}魂晶
+            </button>
+          )}
         </div>
       )}
 

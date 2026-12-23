@@ -1151,7 +1151,7 @@ export const DUNGEON_ROOMS: RoomDef[] = [
     index: 0,
     floor: 1,
     floorName: '第一层 · 堕落修道院',
-    roomName: '腐化前厅',
+    roomName: '腐化前厅 · 热身波次',
     type: 'combat',
     theme: 'abbey',
   },
@@ -1159,47 +1159,31 @@ export const DUNGEON_ROOMS: RoomDef[] = [
     index: 1,
     floor: 1,
     floorName: '第一层 · 堕落修道院',
-    roomName: '三源力量祭坛',
-    type: 'altar',
-    theme: 'abbey',
-  },
-  {
-    index: 2,
-    floor: 1,
-    floorName: '第一层 · 堕落修道院',
-    roomName: '修道院回廊',
+    roomName: '圣殿长廊 · 远程伏击',
     type: 'combat',
     theme: 'abbey',
   },
   {
-    index: 3,
-    floor: 1,
-    floorName: '第一层 · 堕落修道院',
-    roomName: '灰烬营火',
-    type: 'rest',
-    theme: 'abbey',
-  },
-  {
-    index: 4,
-    floor: 1,
-    floorName: '第一层 · 堕落修道院',
-    roomName: '圣坛审判厅 · 区域领主',
-    type: 'boss',
-    theme: 'abbey',
-  },
-  {
-    index: 5,
+    index: 2,
     floor: 2,
     floorName: '第二层 · 亡者墓穴',
-    roomName: '深渊墓道 · 精英防线',
+    roomName: '碎骨地窟 · 混编围剿',
+    type: 'combat',
+    theme: 'crypt',
+  },
+  {
+    index: 3,
+    floor: 2,
+    floorName: '第二层 · 亡者墓穴',
+    roomName: '深渊防线 · 精英守卫',
     type: 'elite',
     theme: 'crypt',
   },
   {
-    index: 6,
+    index: 4,
     floor: 2,
     floorName: '第二层 · 亡者墓穴',
-    roomName: '群狼王座 · 深渊领主',
+    roomName: '审判王座 · 堕落队长',
     type: 'boss',
     theme: 'crypt',
   },
@@ -2080,3 +2064,491 @@ export function getAbyssDepth(keys: AbyssPactKey[] | undefined): number {
   const set = new Set(keys);
   return ABYSS_PACT_POOL.reduce((sum, item) => sum + (set.has(item.key) ? item.depth : 0), 0);
 }
+
+// === 营地恶魔技能树（三大系 12 节点 · 恶魔余烬点亮 · 支持全额重置）===
+export const DEMON_SKILL_BRANCH_META: Record<
+  'blood' | 'shadow' | 'demon',
+  { name: string; subtitle: string; accent: string; softBg: string; border: string }
+> = {
+  blood: {
+    name: '鲜血系',
+    subtitle: '体魄 · 锋芒 · 汲血',
+    accent: '#E62E2E',
+    softBg: 'rgba(230,46,46,0.10)',
+    border: 'rgba(230,46,46,0.45)',
+  },
+  shadow: {
+    name: '暗影系',
+    subtitle: '疾步 · 魂嗅 · 复苏',
+    accent: '#9D4EDD',
+    softBg: 'rgba(157,78,221,0.10)',
+    border: 'rgba(157,78,221,0.45)',
+  },
+  demon: {
+    name: '魔魂系',
+    subtitle: '燃魂 · 抗腐 · 余火',
+    accent: '#FF5400',
+    softBg: 'rgba(255,84,0,0.10)',
+    border: 'rgba(255,84,0,0.45)',
+  },
+};
+
+export const DEMON_SKILL_TREE: Array<{
+  id:
+    | 'BLD_T1' | 'BLD_T2' | 'BLD_T3' | 'BLD_T4'
+    | 'SHD_T1' | 'SHD_T2' | 'SHD_T3' | 'SHD_T4'
+    | 'DMN_T1' | 'DMN_T2' | 'DMN_T3' | 'DMN_T4';
+  branch: 'blood' | 'shadow' | 'demon';
+  tier: 1 | 2 | 3 | 4;
+  name: string;
+  maxLevel: number;
+  requires?:
+    | 'BLD_T1' | 'BLD_T2' | 'BLD_T3'
+    | 'SHD_T1' | 'SHD_T2' | 'SHD_T3'
+    | 'DMN_T1' | 'DMN_T2' | 'DMN_T3';
+  baseCost: number;
+  costStep: number;
+  desc: string;
+  effectShort: string;
+  accent: string;
+}> = [
+  // 鲜血系
+  {
+    id: 'BLD_T1',
+    branch: 'blood',
+    tier: 1,
+    name: '血脉强健',
+    maxLevel: 3,
+    baseCost: 15,
+    costStep: 15,
+    desc: '强化凡躯气血，每级永久提升最大生命值 +15。',
+    effectShort: '生命 +15/级',
+    accent: '#E62E2E',
+  },
+  {
+    id: 'BLD_T2',
+    branch: 'blood',
+    tier: 2,
+    name: '嗜血锋芒',
+    maxLevel: 3,
+    requires: 'BLD_T1',
+    baseCost: 25,
+    costStep: 20,
+    desc: '以鲜血淬炼刃锋，每级永久提升基础伤害 +5%。',
+    effectShort: '攻击 +5%/级',
+    accent: '#E62E2E',
+  },
+  {
+    id: 'BLD_T3',
+    branch: 'blood',
+    tier: 3,
+    name: '撕裂本能',
+    maxLevel: 2,
+    requires: 'BLD_T2',
+    baseCost: 40,
+    costStep: 25,
+    desc: '捕猎弱点并吞噬生机，每级暴击率 +4%，击杀回复 +2 生命。',
+    effectShort: '暴击+4% · 击杀+2HP',
+    accent: '#E62E2E',
+  },
+  {
+    id: 'BLD_T4',
+    branch: 'blood',
+    tier: 4,
+    name: '血神赐福',
+    maxLevel: 1,
+    requires: 'BLD_T3',
+    baseCost: 65,
+    costStep: 0,
+    desc: '进图自带 25 点鲜血护盾，且所有流血持续伤害提升 +25%。',
+    effectShort: '开局护盾25 · 流血+25%',
+    accent: '#F87171',
+  },
+
+  // 暗影系
+  {
+    id: 'SHD_T1',
+    branch: 'shadow',
+    tier: 1,
+    name: '影躯护体',
+    maxLevel: 3,
+    baseCost: 15,
+    costStep: 15,
+    desc: '以暗影裹身卸力，每级最大生命值 +12，闪避冷却缩短 5%。',
+    effectShort: '生命+12 · 闪避CD-5%',
+    accent: '#9D4EDD',
+  },
+  {
+    id: 'SHD_T2',
+    branch: 'shadow',
+    tier: 2,
+    name: '幽步疾行',
+    maxLevel: 2,
+    requires: 'SHD_T1',
+    baseCost: 25,
+    costStep: 20,
+    desc: '脚步隐入地牢石影，每级常驻移动速度 +6%。',
+    effectShort: '移速 +6%/级',
+    accent: '#9D4EDD',
+  },
+  {
+    id: 'SHD_T3',
+    branch: 'shadow',
+    tier: 3,
+    name: '灵魂嗅觉',
+    maxLevel: 2,
+    requires: 'SHD_T2',
+    baseCost: 40,
+    costStep: 25,
+    desc: '敏锐感知遗落余烬，每级恶魔余烬与深渊魂烬获取 +15%。',
+    effectShort: '余烬/魂烬 +15%/级',
+    accent: '#9D4EDD',
+  },
+  {
+    id: 'SHD_T4',
+    branch: 'shadow',
+    tier: 4,
+    name: '暗影复苏',
+    maxLevel: 1,
+    requires: 'SHD_T3',
+    baseCost: 65,
+    costStep: 0,
+    desc: '肃清任意战斗房间时，若生命低于 50%，暗影将自动将其恢复至 50%。',
+    effectShort: '清房保底回血50%',
+    accent: '#C084FC',
+  },
+
+  // 魔魂系
+  {
+    id: 'DMN_T1',
+    branch: 'demon',
+    tier: 1,
+    name: '燃魂熔炉',
+    maxLevel: 3,
+    baseCost: 15,
+    costStep: 15,
+    desc: '扩展胸中魔魂熔炉，每级魔魂充能获取速率 +10%。',
+    effectShort: '魔魂获取 +10%/级',
+    accent: '#FF5400',
+  },
+  {
+    id: 'DMN_T2',
+    branch: 'demon',
+    tier: 2,
+    name: '余烬共鸣',
+    maxLevel: 2,
+    requires: 'DMN_T1',
+    baseCost: 25,
+    costStep: 20,
+    desc: '激荡体内恶魔余烬，每级魔魂解放冲击波及变身期间伤害 +10%。',
+    effectShort: '解放伤害 +10%/级',
+    accent: '#FF5400',
+  },
+  {
+    id: 'DMN_T3',
+    branch: 'demon',
+    tier: 3,
+    name: '抗腐契心',
+    maxLevel: 2,
+    requires: 'DMN_T2',
+    baseCost: 40,
+    costStep: 25,
+    desc: '以意志束缚深渊侵蚀，每级所有来源腐蚀值获取减少 15%。',
+    effectShort: '腐蚀获取 -15%/级',
+    accent: '#FF5400',
+  },
+  {
+    id: 'DMN_T4',
+    branch: 'demon',
+    tier: 4,
+    name: '不灭余火',
+    maxLevel: 1,
+    requires: 'DMN_T3',
+    baseCost: 65,
+    costStep: 0,
+    desc: '魔魂解放持续时间 +2 秒，解放结束时自动返还 15 点魔魂值。',
+    effectShort: '解放+2s · 返还15魔魂',
+    accent: '#FBBF24',
+  },
+];
+
+export function getDemonSkillLevel(
+  tree: Partial<Record<string, number>> | undefined,
+  id: string
+): number {
+  const val = tree?.[id];
+  return typeof val === 'number' && val > 0 ? Math.floor(val) : 0;
+}
+
+export function getDemonSkillCost(
+  def: { baseCost: number; costStep: number },
+  currentLv: number
+): number {
+  return def.baseCost + currentLv * def.costStep;
+}
+
+export function getTotalSkillTreeSpent(
+  tree: Partial<Record<string, number>> | undefined
+): number {
+  if (!tree) return 0;
+  let total = 0;
+  for (const def of DEMON_SKILL_TREE) {
+    const lv = Math.min(def.maxLevel, getDemonSkillLevel(tree, def.id));
+    for (let i = 0; i < lv; i++) {
+      total += getDemonSkillCost(def, i);
+    }
+  }
+  return total;
+}
+
+// === TOP-00 三座专属祭坛 · 45节点天赋树 · 三种独立资源 · 12点激活容量 ===
+export const ALTAR_CAPACITY_PER_ORIGIN = 12;
+
+export const ALTAR_ORIGIN_ORDER: Array<'divine' | 'demon' | 'beast'> = ['divine', 'demon', 'beast'];
+
+export const TRI_ORIGIN_ALTARS: Record<
+  'divine' | 'demon' | 'beast',
+  {
+    origin: 'divine' | 'demon' | 'beast';
+    name: string;
+    english: string;
+    resourceKey: 'celestialCrystals' | 'embers' | 'primalSouls';
+    resourceLabel: string;
+    accent: string;
+    secondary: string;
+    softBg: string;
+    border: string;
+    totemLabel: string;
+  }
+> = {
+  divine: {
+    origin: 'divine',
+    name: '圣辉誓约祭坛',
+    english: 'Celestial Oath Altar',
+    resourceKey: 'celestialCrystals',
+    resourceLabel: '圣辉结晶',
+    accent: '#D8B86B',
+    secondary: '#F5EFE0',
+    softBg: 'rgba(216,184,107,0.12)',
+    border: 'rgba(216,184,107,0.52)',
+    totemLabel: '日轮',
+  },
+  demon: {
+    origin: 'demon',
+    name: '血色星象祭坛',
+    english: 'Blood Astral Altar',
+    resourceKey: 'embers',
+    resourceLabel: '恶魔余烬',
+    accent: '#E34A45',
+    secondary: '#9D4EDD',
+    softBg: 'rgba(227,74,69,0.12)',
+    border: 'rgba(227,74,69,0.52)',
+    totemLabel: '血色六芒星',
+  },
+  beast: {
+    origin: 'beast',
+    name: '荒古兽魂祭坛',
+    english: 'Primal Soul Altar',
+    resourceKey: 'primalSouls',
+    resourceLabel: '荒古兽魂',
+    accent: '#84965B',
+    secondary: '#C9A25E',
+    softBg: 'rgba(132,150,91,0.14)',
+    border: 'rgba(132,150,91,0.55)',
+    totemLabel: '兽王图腾',
+  },
+};
+
+export const TRI_ORIGIN_BRANCHES: Array<{
+  id: 'judgment' | 'aegis' | 'oath' | 'wrath' | 'shadow' | 'soul' | 'claw' | 'hunt' | 'bloodline';
+  origin: 'divine' | 'demon' | 'beast';
+  name: string;
+  subtitle: string;
+}> = [
+  { id: 'judgment', origin: 'divine', name: '圣裁之锋', subtitle: '裁决 · 暴击 · 破绽' },
+  { id: 'aegis', origin: 'divine', name: '不灭圣盾', subtitle: '生命 · 护盾 · 守护' },
+  { id: 'oath', origin: 'divine', name: '至高誓言', subtitle: '信仰 · 续航 · 天神' },
+  { id: 'wrath', origin: 'demon', name: '猩红暴虐', subtitle: '锋芒 · 流血 · 汲血' },
+  { id: 'shadow', origin: 'demon', name: '暗影诡步', subtitle: '体魄 · 疾步 · 残影' },
+  { id: 'soul', origin: 'demon', name: '深渊魔魂', subtitle: '燃魂 · 抗腐 · 魔王' },
+  { id: 'claw', origin: 'beast', name: '狂猎利爪', subtitle: '撕裂 · 本能 · 重爪' },
+  { id: 'hunt', origin: 'beast', name: '荒野猎影', subtitle: '追猎 · 侧翼 · 幻影' },
+  { id: 'bloodline', origin: 'beast', name: '兽王血脉', subtitle: '体魄 · 复苏 · 威压' },
+];
+
+type TriNodeId =
+  | 'DIV_J1' | 'DIV_J2' | 'DIV_J3' | 'DIV_J4' | 'DIV_J5'
+  | 'DIV_A1' | 'DIV_A2' | 'DIV_A3' | 'DIV_A4' | 'DIV_A5'
+  | 'DIV_O1' | 'DIV_O2' | 'DIV_O3' | 'DIV_O4' | 'DIV_O5'
+  | 'DMN_W1' | 'DMN_W2' | 'DMN_W3' | 'DMN_W4' | 'DMN_W5'
+  | 'DMN_S1' | 'DMN_S2' | 'DMN_S3' | 'DMN_S4' | 'DMN_S5'
+  | 'DMN_U1' | 'DMN_U2' | 'DMN_U3' | 'DMN_U4' | 'DMN_U5'
+  | 'BST_C1' | 'BST_C2' | 'BST_C3' | 'BST_C4' | 'BST_C5'
+  | 'BST_H1' | 'BST_H2' | 'BST_H3' | 'BST_H4' | 'BST_H5'
+  | 'BST_B1' | 'BST_B2' | 'BST_B3' | 'BST_B4' | 'BST_B5';
+
+// 成本总计与 TOP-00 §13.2 严格对齐：圣辉 1,585 / 恶魔 1,555 / 兽王 1,585（合计 4,725）
+export const TRI_ORIGIN_NODES: Array<{
+  id: TriNodeId;
+  origin: 'divine' | 'demon' | 'beast';
+  branch: 'judgment' | 'aegis' | 'oath' | 'wrath' | 'shadow' | 'soul' | 'claw' | 'hunt' | 'bloodline';
+  tier: 1 | 2 | 3 | 4 | 5;
+  name: string;
+  maxLevel: number;
+  requires?: TriNodeId;
+  isUltimate?: boolean;
+  baseCost: number;
+  costStep: number;
+  desc: string;
+  effectShort: string;
+}> = [
+  // ═══ 圣辉誓约祭坛（圣辉结晶，满级 1,585）═══
+  // 圣裁之锋 (525)
+  { id: 'DIV_J1', origin: 'divine', branch: 'judgment', tier: 1, name: '圣刃铭刻', maxLevel: 3, baseCost: 15, costStep: 5, desc: '在武器上刻下神圣誓文，每级永久提升基础攻击 +3%。', effectShort: '攻击 +3%/级' },
+  { id: 'DIV_J2', origin: 'divine', branch: 'judgment', tier: 2, name: '罪业烙印', maxLevel: 2, requires: 'DIV_J1', baseCost: 30, costStep: 15, desc: '为破绽处的敌人打上烙印，每级暴击伤害 +12%。', effectShort: '暴伤 +12%/级' },
+  { id: 'DIV_J3', origin: 'divine', branch: 'judgment', tier: 3, name: '正义裁决', maxLevel: 2, requires: 'DIV_J2', baseCost: 45, costStep: 20, desc: '神圣审判更加宽容从容，每级延长审判窗口 +0.5 秒。', effectShort: '审判窗 +0.5s/级' },
+  { id: 'DIV_J4', origin: 'divine', branch: 'judgment', tier: 4, name: '圣光共鸣', maxLevel: 2, requires: 'DIV_J3', baseCost: 65, costStep: 25, desc: '每级暴击率 +4%，且履约后的审判攻击额外造成 +12% 伤害。', effectShort: '暴击+4% · 审判+12%' },
+  { id: 'DIV_J5', origin: 'divine', branch: 'judgment', tier: 5, name: '天罚圣裁', maxLevel: 1, requires: 'DIV_J4', isUltimate: true, baseCost: 125, costStep: 0, desc: '终极天赋：审判窗口命中敌人时额外引发圣光震荡并造成 +25% 独立伤害。', effectShort: '终极 · 审判震荡+25%' },
+  // 不灭圣盾 (530)
+  { id: 'DIV_A1', origin: 'divine', branch: 'aegis', tier: 1, name: '圣洁之躯', maxLevel: 3, baseCost: 15, costStep: 5, desc: '以圣辉锻体，每级提升最大生命值 +15。', effectShort: '生命 +15/级' },
+  { id: 'DIV_A2', origin: 'divine', branch: 'aegis', tier: 2, name: '守护祷言', maxLevel: 2, requires: 'DIV_A1', baseCost: 30, costStep: 15, desc: '出发前咏唱守护祷文，每级获得开局护盾 +15。', effectShort: '开局护盾 +15/级' },
+  { id: 'DIV_A3', origin: 'divine', branch: 'aegis', tier: 3, name: '坚定信念', maxLevel: 2, requires: 'DIV_A2', baseCost: 45, costStep: 20, desc: '心志稳固如铁，每级闪避冷却缩短 6%。', effectShort: '闪避CD -6%/级' },
+  { id: 'DIV_A4', origin: 'divine', branch: 'aegis', tier: 4, name: '圣盾反击', maxLevel: 2, requires: 'DIV_A3', baseCost: 65, costStep: 25, desc: '完美闪避敌人真实攻击时，每级立即获得 +12 圣盾。', effectShort: '完闪护盾 +12/级' },
+  { id: 'DIV_A5', origin: 'divine', branch: 'aegis', tier: 5, name: '不灭圣域', maxLevel: 1, requires: 'DIV_A4', isUltimate: true, baseCost: 130, costStep: 0, desc: '终极天赋：肃清房间时若生命低于 50% 自动恢复至 50%，并额外获得 +25 开局护盾。', effectShort: '终极 · 保底50%+盾' },
+  // 至高誓言 (530)
+  { id: 'DIV_O1', origin: 'divine', branch: 'oath', tier: 1, name: '信仰凝聚', maxLevel: 3, baseCost: 15, costStep: 5, desc: '更敏锐地收集神圣微粒，每级圣辉结晶获取 +12%。', effectShort: '结晶 +12%/级' },
+  { id: 'DIV_O2', origin: 'divine', branch: 'oath', tier: 2, name: '神恩延续', maxLevel: 2, requires: 'DIV_O1', baseCost: 30, costStep: 15, desc: '受神恩加持步履轻盈，每级常驻移动速度 +5%。', effectShort: '移速 +5%/级' },
+  { id: 'DIV_O3', origin: 'divine', branch: 'oath', tier: 3, name: '双重誓约', maxLevel: 2, requires: 'DIV_O2', baseCost: 45, costStep: 20, desc: '每次完美闪避履行誓约时，每级额外回复 +4 生命。', effectShort: '完闪回血 +4/级' },
+  { id: 'DIV_O4', origin: 'divine', branch: 'oath', tier: 4, name: '圣辉降临', maxLevel: 2, requires: 'DIV_O3', baseCost: 65, costStep: 25, desc: '圣光护体抵御侵袭，每级受到伤害减少 6%。', effectShort: '减伤 +6%/级' },
+  { id: 'DIV_O5', origin: 'divine', branch: 'oath', tier: 5, name: '天神降世', maxLevel: 1, requires: 'DIV_O4', isUltimate: true, baseCost: 130, costStep: 0, desc: '终极天赋：审判窗口期间伤害额外 +20% 且暴击率 +15%。', effectShort: '终极 · 审判暴击+15%' },
+
+  // ═══ 血色星象祭坛（恶魔余烬，满级 1,555）═══
+  // 猩红暴虐 (515)
+  { id: 'DMN_W1', origin: 'demon', branch: 'wrath', tier: 1, name: '磨砺魔刃', maxLevel: 3, baseCost: 15, costStep: 5, desc: '以深渊热火反复淬刃，每级基础攻击 +4%。', effectShort: '攻击 +4%/级' },
+  { id: 'DMN_W2', origin: 'demon', branch: 'wrath', tier: 2, name: '撕裂伤口', maxLevel: 2, requires: 'DMN_W1', baseCost: 30, costStep: 15, desc: '加深敌人创口，每级流血持续伤害 +15%。', effectShort: '流血 +15%/级' },
+  { id: 'DMN_W3', origin: 'demon', branch: 'wrath', tier: 3, name: '鲜血献祭', maxLevel: 2, requires: 'DMN_W2', baseCost: 45, costStep: 20, desc: '击杀目标时汲取精血，每级回复 +2 生命。', effectShort: '击杀回血 +2/级' },
+  { id: 'DMN_W4', origin: 'demon', branch: 'wrath', tier: 4, name: '血爆余波', maxLevel: 2, requires: 'DMN_W3', baseCost: 65, costStep: 25, desc: '每级暴击率 +4%，且暴击伤害额外 +10%。', effectShort: '暴击+4% · 暴伤+10%' },
+  { id: 'DMN_W5', origin: 'demon', branch: 'wrath', tier: 5, name: '永劫血宴', maxLevel: 1, requires: 'DMN_W4', isUltimate: true, baseCost: 115, costStep: 0, desc: '终极天赋：开局自带 25 点鲜血护盾，且流血伤害额外 +25%。', effectShort: '终极 · 血盾25+流血25%' },
+  // 暗影诡步 (520)
+  { id: 'DMN_S1', origin: 'demon', branch: 'shadow', tier: 1, name: '暗影体魄', maxLevel: 3, baseCost: 15, costStep: 5, desc: '阴影凝聚体表，每级最大生命值 +12。', effectShort: '生命 +12/级' },
+  { id: 'DMN_S2', origin: 'demon', branch: 'shadow', tier: 2, name: '灵巧残影', maxLevel: 2, requires: 'DMN_S1', baseCost: 30, costStep: 15, desc: '化作模糊残影，每级闪避冷却缩短 6%。', effectShort: '闪避CD -6%/级' },
+  { id: 'DMN_S3', origin: 'demon', branch: 'shadow', tier: 3, name: '禁忌遁行', maxLevel: 2, requires: 'DMN_S2', baseCost: 45, costStep: 20, desc: '借深渊暗风疾行，每级常驻移动速度 +6%。', effectShort: '移速 +6%/级' },
+  { id: 'DMN_S4', origin: 'demon', branch: 'shadow', tier: 4, name: '暗影偿还', maxLevel: 2, requires: 'DMN_S3', baseCost: 65, costStep: 25, desc: '提升对魔能残渣的感知，每级恶魔余烬获取 +15%。', effectShort: '余烬 +15%/级' },
+  { id: 'DMN_S5', origin: 'demon', branch: 'shadow', tier: 5, name: '暗影分身', maxLevel: 1, requires: 'DMN_S4', isUltimate: true, baseCost: 120, costStep: 0, desc: '终极天赋：闪避后激活暗影暴击准备，下一次攻击暴击伤害 +30%。', effectShort: '终极 · 闪避强化暴伤' },
+  // 深渊魔魂 (520)
+  { id: 'DMN_U1', origin: 'demon', branch: 'soul', tier: 1, name: '魂火汲取', maxLevel: 3, baseCost: 15, costStep: 5, desc: '扩张胸中魔魂熔炉，每级魔魂充能速率 +10%。', effectShort: '魔魂 +10%/级' },
+  { id: 'DMN_U2', origin: 'demon', branch: 'soul', tier: 2, name: '魔焰护体', maxLevel: 2, requires: 'DMN_U1', baseCost: 30, costStep: 15, desc: '束缚深渊侵蚀，每级所有来源腐蚀值获取减少 15%。', effectShort: '腐蚀 -15%/级' },
+  { id: 'DMN_U3', origin: 'demon', branch: 'soul', tier: 3, name: '贪婪转化', maxLevel: 2, requires: 'DMN_U2', baseCost: 45, costStep: 20, desc: '激发余烬狂怒，每级魔魂解放期间伤害 +10%。', effectShort: '解放伤害 +10%/级' },
+  { id: 'DMN_U4', origin: 'demon', branch: 'soul', tier: 4, name: '灾厄新星', maxLevel: 2, requires: 'DMN_U3', baseCost: 65, costStep: 25, desc: '魔魂解放初始爆发更狂暴，每级冲击波伤害 +18%。', effectShort: '冲击波 +18%/级' },
+  { id: 'DMN_U5', origin: 'demon', branch: 'soul', tier: 5, name: '魔王真身', maxLevel: 1, requires: 'DMN_U4', isUltimate: true, baseCost: 120, costStep: 0, desc: '终极天赋：魔魂解放持续时间 +2 秒，结束时返还 15 点魔魂值。', effectShort: '终极 · 解放+2s返15魂' },
+
+  // ═══ 荒古兽魂祭坛（荒古兽魂，满级 1,585）═══
+  // 狂猎利爪 (525)
+  { id: 'BST_C1', origin: 'beast', branch: 'claw', tier: 1, name: '荒兽利爪', maxLevel: 3, baseCost: 15, costStep: 5, desc: '打磨荒野獠牙利爪，每级基础攻击 +3%。', effectShort: '攻击 +3%/级' },
+  { id: 'BST_C2', origin: 'beast', branch: 'claw', tier: 2, name: '深度撕裂', maxLevel: 2, requires: 'BST_C1', baseCost: 30, costStep: 15, desc: '狼王爪击更深邃残忍，每级狼形态与流血伤害 +10%。', effectShort: '狼伤/流血 +10%/级' },
+  { id: 'BST_C3', origin: 'beast', branch: 'claw', tier: 3, name: '狂猎本能', maxLevel: 2, requires: 'BST_C2', baseCost: 45, costStep: 20, desc: '吞食猎物生机，每级击杀回复 +2 生命。', effectShort: '击杀回血 +2/级' },
+  { id: 'BST_C4', origin: 'beast', branch: 'claw', tier: 4, name: '裂骨重爪', maxLevel: 2, requires: 'BST_C3', baseCost: 65, costStep: 25, desc: '爪锋专破筋骨，每级暴击伤害 +12%。', effectShort: '暴伤 +12%/级' },
+  { id: 'BST_C5', origin: 'beast', branch: 'claw', tier: 5, name: '万兽狂袭', maxLevel: 1, requires: 'BST_C4', isUltimate: true, baseCost: 125, costStep: 0, desc: '终极天赋：满层本能释放的强化撕裂额外 +25% 伤害。', effectShort: '终极 · 强化撕裂+25%' },
+  // 荒野猎影 (530)
+  { id: 'BST_H1', origin: 'beast', branch: 'hunt', tier: 1, name: '野性步伐', maxLevel: 3, baseCost: 15, costStep: 5, desc: '伏低重心奔驰荒野，每级移动速度 +4%。', effectShort: '移速 +4%/级' },
+  { id: 'BST_H2', origin: 'beast', branch: 'hunt', tier: 2, name: '猎影突袭', maxLevel: 2, requires: 'BST_H1', baseCost: 30, costStep: 15, desc: '缩短扑跃间隙，每级闪避冷却缩短 6%。', effectShort: '闪避CD -6%/级' },
+  { id: 'BST_H3', origin: 'beast', branch: 'hunt', tier: 3, name: '侧翼猎杀', maxLevel: 2, requires: 'BST_H2', baseCost: 45, costStep: 20, desc: '绕至猎物侧背发动袭击，每级侧背击伤害 +10%。', effectShort: '侧背击 +10%/级' },
+  { id: 'BST_H4', origin: 'beast', branch: 'hunt', tier: 4, name: '捕猎锁定', maxLevel: 2, requires: 'BST_H3', baseCost: 65, costStep: 25, desc: '锁死猎物咽喉，每级暴击率 +4%。', effectShort: '暴击 +4%/级' },
+  { id: 'BST_H5', origin: 'beast', branch: 'hunt', tier: 5, name: '无影猎王', maxLevel: 1, requires: 'BST_H4', isUltimate: true, baseCost: 130, costStep: 0, desc: '终极天赋：狼形态移速额外 +10%，且闪避无敌帧延长 +0.06 秒。', effectShort: '终极 · 狼速+10%无敌帧' },
+  // 兽王血脉 (530)
+  { id: 'BST_B1', origin: 'beast', branch: 'bloodline', tier: 1, name: '荒古血脉', maxLevel: 3, baseCost: 15, costStep: 5, desc: '唤醒荒古厚重体魄，每级最大生命值 +15。', effectShort: '生命 +15/级' },
+  { id: 'BST_B2', origin: 'beast', branch: 'bloodline', tier: 2, name: '本能觉醒', maxLevel: 2, requires: 'BST_B1', baseCost: 30, costStep: 15, desc: '敏锐感应猎场兽魂，每级荒古兽魂获取 +15%。', effectShort: '兽魂 +15%/级' },
+  { id: 'BST_B3', origin: 'beast', branch: 'bloodline', tier: 3, name: '野性复苏', maxLevel: 2, requires: 'BST_B2', baseCost: 45, costStep: 20, desc: '每肃清一个房间，立即回复最大生命值的 8%/级。', effectShort: '清房回血 +8%/级' },
+  { id: 'BST_B4', origin: 'beast', branch: 'bloodline', tier: 4, name: '百兽威压', maxLevel: 2, requires: 'BST_B3', baseCost: 65, costStep: 25, desc: '攻击蕴含蛮荒威势，每级削韧与硬直积累 +15%。', effectShort: '削韧 +15%/级' },
+  { id: 'BST_B5', origin: 'beast', branch: 'bloodline', tier: 5, name: '荒古兽神', maxLevel: 1, requires: 'BST_B4', isUltimate: true, baseCost: 130, costStep: 0, desc: '终极天赋：开局最大生命额外 +30，且每次击杀额外回复 3 生命与 4 魔魂。', effectShort: '终极 · +30HP击杀汲取' },
+];
+
+export function getAltarNodeDef(id: string) {
+  return TRI_ORIGIN_NODES.find((n) => n.id === id);
+}
+
+export function getAltarNodeLevel(
+  map: Partial<Record<string, number>> | undefined,
+  id: string
+): number {
+  const val = map?.[id];
+  return typeof val === 'number' && val > 0 ? Math.floor(val) : 0;
+}
+
+export function getAltarNodeCost(
+  def: { baseCost: number; costStep: number },
+  currentLv: number
+): number {
+  return def.baseCost + currentLv * def.costStep;
+}
+
+export function getOriginActivePoints(
+  activeMap: Partial<Record<string, number>> | undefined,
+  origin: 'divine' | 'demon' | 'beast'
+): number {
+  let total = 0;
+  for (const node of TRI_ORIGIN_NODES) {
+    if (node.origin === origin) {
+      total += Math.min(node.maxLevel, getAltarNodeLevel(activeMap, node.id));
+    }
+  }
+  return total;
+}
+
+export function getOriginActiveUltimate(
+  activeMap: Partial<Record<string, number>> | undefined,
+  origin: 'divine' | 'demon' | 'beast'
+): TriNodeId | null {
+  for (const node of TRI_ORIGIN_NODES) {
+    if (node.origin === origin && node.isUltimate && getAltarNodeLevel(activeMap, node.id) >= 1) {
+      return node.id;
+    }
+  }
+  return null;
+}
+
+export function getOriginSpentResource(
+  unlockedMap: Partial<Record<string, number>> | undefined,
+  origin: 'divine' | 'demon' | 'beast'
+): number {
+  if (!unlockedMap) return 0;
+  let total = 0;
+  for (const def of TRI_ORIGIN_NODES) {
+    if (def.origin !== origin) continue;
+    const lv = Math.min(def.maxLevel, getAltarNodeLevel(unlockedMap, def.id));
+    for (let i = 0; i < lv; i++) {
+      total += getAltarNodeCost(def, i);
+    }
+  }
+  return total;
+}
+
+export function sanitizeOriginActiveMap(
+  unlockedMap: Partial<Record<TriNodeId, number>>,
+  candidateActive: Partial<Record<TriNodeId, number>>,
+  origin: 'divine' | 'demon' | 'beast'
+): Partial<Record<TriNodeId, number>> {
+  const next: Partial<Record<TriNodeId, number>> = { ...candidateActive };
+  const originNodes = TRI_ORIGIN_NODES.filter((n) => n.origin === origin).sort((a, b) => a.tier - b.tier);
+  let remaining = ALTAR_CAPACITY_PER_ORIGIN;
+  let ultUsed = false;
+
+  for (const node of originNodes) {
+    const unlockedLv = Math.min(node.maxLevel, getAltarNodeLevel(unlockedMap, node.id));
+    let desired = Math.min(unlockedLv, getAltarNodeLevel(next, node.id));
+    if (node.requires && getAltarNodeLevel(next, node.requires) < 1) {
+      desired = 0;
+    }
+    if (node.isUltimate && desired > 0) {
+      if (ultUsed) desired = 0;
+      else ultUsed = true;
+    }
+    if (desired > remaining) desired = Math.max(0, remaining);
+    remaining -= desired;
+    if (desired > 0) next[node.id] = desired;
+    else delete next[node.id];
+  }
+  return next;
+}
+
+

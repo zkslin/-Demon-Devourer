@@ -214,9 +214,107 @@ export interface AbyssPactDef {
   accent: string;
 }
 
+export type OriginId = 'divine' | 'demon' | 'beast';
+
+export type OriginResourceKey = 'celestialCrystals' | 'embers' | 'primalSouls';
+
+export type AltarBranchId =
+  | 'judgment'
+  | 'aegis'
+  | 'oath'
+  | 'wrath'
+  | 'shadow'
+  | 'soul'
+  | 'claw'
+  | 'hunt'
+  | 'bloodline';
+
+export type AltarNodeId =
+  // 圣辉誓约祭坛 (15)
+  | 'DIV_J1' | 'DIV_J2' | 'DIV_J3' | 'DIV_J4' | 'DIV_J5'
+  | 'DIV_A1' | 'DIV_A2' | 'DIV_A3' | 'DIV_A4' | 'DIV_A5'
+  | 'DIV_O1' | 'DIV_O2' | 'DIV_O3' | 'DIV_O4' | 'DIV_O5'
+  // 血色星象祭坛 (15)
+  | 'DMN_W1' | 'DMN_W2' | 'DMN_W3' | 'DMN_W4' | 'DMN_W5'
+  | 'DMN_S1' | 'DMN_S2' | 'DMN_S3' | 'DMN_S4' | 'DMN_S5'
+  | 'DMN_U1' | 'DMN_U2' | 'DMN_U3' | 'DMN_U4' | 'DMN_U5'
+  // 荒古兽魂祭坛 (15)
+  | 'BST_C1' | 'BST_C2' | 'BST_C3' | 'BST_C4' | 'BST_C5'
+  | 'BST_H1' | 'BST_H2' | 'BST_H3' | 'BST_H4' | 'BST_H5'
+  | 'BST_B1' | 'BST_B2' | 'BST_B3' | 'BST_B4' | 'BST_B5';
+
+export interface AltarNodeDef {
+  id: AltarNodeId;
+  origin: OriginId;
+  branch: AltarBranchId;
+  tier: 1 | 2 | 3 | 4 | 5;
+  name: string;
+  maxLevel: number;
+  requires?: AltarNodeId;
+  isUltimate?: boolean;
+  baseCost: number;
+  costStep: number;
+  desc: string;
+  effectShort: string;
+}
+
+export interface AltarBranchDef {
+  id: AltarBranchId;
+  origin: OriginId;
+  name: string;
+  subtitle: string;
+}
+
+export interface AltarDef {
+  origin: OriginId;
+  name: string;
+  english: string;
+  resourceKey: OriginResourceKey;
+  resourceLabel: string;
+  accent: string;
+  secondary: string;
+  softBg: string;
+  border: string;
+  totemLabel: string;
+}
+
+export type DemonSkillBranch = 'blood' | 'shadow' | 'demon';
+
+export type DemonSkillId =
+  | 'BLD_T1'
+  | 'BLD_T2'
+  | 'BLD_T3'
+  | 'BLD_T4'
+  | 'SHD_T1'
+  | 'SHD_T2'
+  | 'SHD_T3'
+  | 'SHD_T4'
+  | 'DMN_T1'
+  | 'DMN_T2'
+  | 'DMN_T3'
+  | 'DMN_T4';
+
+export interface DemonSkillDef {
+  id: DemonSkillId;
+  branch: DemonSkillBranch;
+  tier: 1 | 2 | 3 | 4;
+  name: string;
+  maxLevel: number;
+  requires?: DemonSkillId;
+  baseCost: number;
+  costStep: number;
+  desc: string;
+  effectShort: string;
+  accent: string;
+}
+
+export type AltarNodeLevels = Partial<Record<AltarNodeId, number>>;
+
 export interface MetaProgression {
   souls: number;
-  embers: number;
+  embers: number; // 恶魔余烬（血色星象祭坛）
+  celestialCrystals: number; // 圣辉结晶（圣辉誓约祭坛）
+  primalSouls: number; // 荒古兽魂（荒古兽魂祭坛）
   runsCompleted: number;
   runsAttempted: number;
   bestFloor: number;
@@ -234,6 +332,11 @@ export interface MetaProgression {
   stats: MetaStats;
   bestiary: Partial<Record<EnemyKind, BestiaryRecord>>;
   abyssPacts?: AbyssPactKey[];
+  skillTree?: Partial<Record<DemonSkillId, number>>; // Legacy 12-node backup (auto-migrated)
+  altarUnlocked: AltarNodeLevels;
+  altarActive: AltarNodeLevels;
+  altarPresets: Record<OriginId, [AltarNodeLevels, AltarNodeLevels, AltarNodeLevels]>;
+  activePresetIndex: Record<OriginId, 0 | 1 | 2>;
 }
 
 export interface LootDrop {
@@ -616,6 +719,9 @@ export interface HudSnapshot {
   roomName: string;
   roomType: RoomType;
   roomCleared: boolean;
+  rewardAltarAvailable: boolean;
+  rewardChestAvailable: boolean;
+  rewardChestSouls: number;
   soulsEarned: number;
   kills: number;
   // Three Sources live HUD readouts (read directly from simulation state)
@@ -683,6 +789,7 @@ export interface HudSnapshot {
   achievementToast: AchievementToast | null;
   abyssDepth: number;
   abyssPacts: AbyssPactKey[];
+  altarSnapshotPoints?: Record<OriginId, number>;
   gamepadConnected: boolean;
   hitboxDebug: boolean;
 }
