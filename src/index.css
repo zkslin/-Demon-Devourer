@@ -620,6 +620,93 @@
   animation: camp-forge-spark var(--spark-dur, 1.4s) ease-out infinite;
 }
 
+/* ── Darkest Dungeon Anvil Workshop Theme ── */
+.dd-woodgrain-bg {
+  background-color: #18110e;
+  background-image:
+    radial-gradient(ellipse 85% 65% at 50% 18%, rgba(62, 41, 30, 0.56) 0%, rgba(28, 19, 15, 0.94) 58%, rgba(14, 10, 8, 0.99) 100%),
+    repeating-linear-gradient(
+      92deg,
+      rgba(9, 6, 5, 0.28) 0px,
+      rgba(9, 6, 5, 0.28) 2px,
+      rgba(72, 48, 34, 0.08) 2px,
+      rgba(72, 48, 34, 0.08) 9px,
+      transparent 9px,
+      transparent 22px
+    ),
+    linear-gradient(180deg, #281B16 0%, #1A120E 48%, #120D0B 100%);
+}
+
+.dd-recessed-grid {
+  background-color: #1C120E;
+  background-image:
+    radial-gradient(ellipse 95% 85% at 50% 35%, rgba(44, 29, 22, 0.45) 0%, rgba(20, 13, 10, 0.96) 80%);
+  border: 1px solid #8C6D46;
+  box-shadow:
+    inset 0 4px 16px rgba(0, 0, 0, 0.92),
+    inset 0 0 0 1px rgba(11, 10, 13, 0.92),
+    0 1px 0 rgba(200, 168, 120, 0.16);
+}
+
+.dd-cell-pit {
+  background:
+    radial-gradient(circle at 50% 42%, rgba(34, 24, 20, 0.72) 0%, rgba(14, 10, 9, 0.98) 76%),
+    linear-gradient(155deg, #17110e 0%, #0d0908 100%);
+  box-shadow:
+    inset 0 3px 8px rgba(0, 0, 0, 0.95),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.85);
+}
+
+.dd-parchment-tab-active {
+  background: linear-gradient(180deg, #ECE0C6 0%, #DCC69F 55%, #C7AC7E 100%);
+  color: #1C120E;
+  border-color: #F3E5C8;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 242, 0.75),
+    inset 0 -2px 4px rgba(112, 78, 38, 0.35),
+    0 2px 10px rgba(0, 0, 0, 0.65);
+}
+
+.dd-parchment-card {
+  background-color: #DECAA4;
+  background-image:
+    radial-gradient(ellipse 96% 88% at 50% 38%, rgba(242, 229, 201, 0.92) 0%, rgba(218, 194, 152, 0.94) 64%, rgba(182, 150, 104, 0.97) 100%),
+    repeating-linear-gradient(0deg, rgba(84, 56, 30, 0.045) 0px, rgba(84, 56, 30, 0.045) 1px, transparent 1px, transparent 16px);
+  color: #24160E;
+  border: 2px solid #8C6D46;
+  box-shadow:
+    inset 0 0 0 1px rgba(58, 38, 22, 0.55),
+    inset 0 0 34px rgba(72, 44, 20, 0.36),
+    0 12px 28px rgba(0, 0, 0, 0.78);
+}
+
+.dd-forge-number {
+  color: #FFFFFF;
+  text-shadow:
+    -1px -1px 0 #090605,
+    1px -1px 0 #090605,
+    -1px 1px 0 #090605,
+    1px 1px 0 #090605,
+    0 2px 4px #000000;
+}
+
+.dd-slot-stamp {
+  background: linear-gradient(180deg, #9C7A4C 0%, #6B4D27 100%);
+  border: 1px solid #E5C58E;
+  color: #FFF7DF;
+  text-shadow: 0 1px 2px #090605;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+}
+
+.dd-portrait-frame {
+  background: radial-gradient(circle at 50% 35%, #2D1D16 0%, #120D0B 78%);
+  border: 2px solid #8C6D46;
+  box-shadow:
+    inset 0 0 0 1px #0B0A0D,
+    inset 0 0 28px rgba(0, 0, 0, 0.86),
+    0 10px 26px rgba(0, 0, 0, 0.78);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .gothic-blood-wave,
   .gothic-thorn-ember,

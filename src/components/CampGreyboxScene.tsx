@@ -13,8 +13,9 @@ import {
   TRI_ORIGIN_ALTARS,
   TRI_ORIGIN_NODES,
 } from '../game/data';
-import { MetaProgression } from '../game/types';
+import { MetaProgression, PowerForm, WeaponType } from '../game/types';
 import { soundEngine } from '../game/audio';
+import { drawHeroFootprint, drawIronweightHero } from '../game/heroSprite';
 import {
   AbyssPactTotem,
   AchievementsTotem,
@@ -88,6 +89,7 @@ const WALK_BOUNDS = { left: 96, right: 864, top: 108, bottom: 454 };
 const PLAYER_RADIUS = 13;
 const PLAYER_SPEED = 235;
 const INTERACT_RANGE = 76;
+const BLACKSMITH_INTRO_KEY = 'shimo_blacksmith_intro_seen_v1';
 
 // Flanking wrought-iron torch braziers around the top Abyssal Rift
 const RIFT_TORCHES = [
@@ -387,6 +389,8 @@ function renderStationTotem(id: SceneStationId, active: boolean) {
 
 interface CampGreyboxSceneProps {
   meta: MetaProgression;
+  form?: PowerForm;
+  weapon?: WeaponType;
   paused: boolean;
   onInteractStation: (station: CampStationId) => void;
   onExitToTitle: () => void;
@@ -394,13 +398,29 @@ interface CampGreyboxSceneProps {
 
 export const CampGreyboxScene: React.FC<CampGreyboxSceneProps> = ({
   meta,
+  form = 'human',
+  weapon = 'dagger',
   paused,
   onInteractStation,
   onExitToTitle,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const backdropRef = useRef<HTMLCanvasElement | null>(null);
-  const playerRef = useRef({ x: 480, y: 314, vx: 0, vy: 0, facing: -Math.PI / 2 });
+  const playerRef = useRef({
+    x: 480,
+    y: 314,
+    vx: 0,
+    vy: 0,
+    facing: 0,
+    walkCycle: 0,
+    stepDist: 0,
+    stepFlip: false,
+  });
+  const footprintsRef = useRef<Array<{ x: number; y: number; facing: number; alpha: number }>>([]);
+  const formRef = useRef<PowerForm>(form);
+  formRef.current = form;
+  const weaponRef = useRef<WeaponType>(weapon);
+  weaponRef.current = weapon;
   const keysRef = useRef(new Set<string>());
   const pausedRef = useRef(paused);
   const onInteractRef = useRef(onInteractStation);
@@ -459,6 +479,29 @@ export const CampGreyboxScene: React.FC<CampGreyboxSceneProps> = ({
 
   const [nearestId, setNearestId] = useState<SceneStationId | null>(null);
   const [hoveredId, setHoveredId] = useState<SceneStationId | null>(null);
+  const [blacksmithVisited, setBlacksmithVisited] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(BLACKSMITH_INTRO_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const markBlacksmithVisited = () => {
+    setBlacksmithVisited(true);
+    try {
+      localStorage.setItem(BLACKSMITH_INTRO_KEY, '1');
+    } catch {
+      // ignore storage quota errors
+    }
+  };
+
+  const showBlacksmithGuide =
+    !blacksmithVisited &&
+    (meta.story.deathCount >= 1 || meta.runsCompleted >= 1) &&
+    (meta.story.seenDialogues?.length ?? 0) === 0;
+  const showBlacksmithGuideRef = useRef(showBlacksmithGuide);
+  showBlacksmithGuideRef.current = showBlacksmithGuide;
 
   pausedRef.current = paused;
   onInteractRef.current = onInteractStation;
@@ -490,6 +533,7 @@ export const CampGreyboxScene: React.FC<CampGreyboxSceneProps> = ({
     // Real forgeable / unequipped stash relics count
     const allGear = [
       meta.loadout.weapon,
+      meta.loadout.armor,
       meta.loadout.relic1,
       meta.loadout.relic2,
       ...meta.stash,
@@ -552,6 +596,7 @@ export const CampGreyboxScene: React.FC<CampGreyboxSceneProps> = ({
           if (target.id === 'exit') {
             onExitToTitle();
           } else {
+            if (target.id === 'blacksmith') markBlacksmithVisited();
             onInteractRef.current(target.id);
           }
         }
@@ -593,6 +638,7 @@ export const CampGreyboxScene: React.FC<CampGreyboxSceneProps> = ({
     if (st.id === 'exit') {
       onExitToTitle();
     } else {
+      if (st.id === 'blacksmith') markBlacksmithVisited();
       onInteractRef.current(st.id);
     }
   };
@@ -857,47 +903,58 @@ export const CampGreyboxScene: React.FC<CampGreyboxSceneProps> = ({
         ctx.fillRect(Math.round(mx), Math.round(m.y), m.size, m.size);
       }
 
-      // Central walkable character (dark-inked greybox silhouette bathed in warm torchlight)
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.fillStyle = 'rgba(0,0,0,0.58)';
-      ctx.beginPath();
-      ctx.ellipse(0, 14, 15, 7, 0, 0, Math.PI * 2);
-      ctx.fill();
+      // Heavy dark-iron footstep residual imprints when walking in camp
+      for (let i = footprintsRef.current.length - 1; i >= 0; i--) {
+        const fp = footprintsRef.current[i];
+        fp.alpha -= dt * 0.95;
+        if (fp.alpha <= 0.02) {
+          footprintsRef.current.splice(i, 1);
+          continue;
+        }
+        drawHeroFootprint(ctx, fp.x, fp.y, fp.facing, fp.alpha, false);
+      }
 
-      // Subtle bronze facing chevron
-      const fx = Math.cos(p.facing) * 20;
-      const fy = Math.sin(p.facing) * 20;
-      ctx.strokeStyle = '#E5C58E';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(fx, fy);
-      ctx.lineTo(Math.cos(p.facing + 0.55) * 13, Math.sin(p.facing + 0.55) * 13);
-      ctx.moveTo(fx, fy);
-      ctx.lineTo(Math.cos(p.facing - 0.55) * 13, Math.sin(p.facing - 0.55) * 13);
-      ctx.stroke();
+      // First-run camp onboarding guide line from hero's feet to Blacksmith Mor
+      if (showBlacksmithGuideRef.current) {
+        const bs = CAMP_STATIONS.find((s) => s.id === 'blacksmith');
+        if (bs) {
+          const pulse = 0.5 + 0.5 * Math.sin(nowSec * 3.8);
+          ctx.save();
+          ctx.strokeStyle = `rgba(253, 224, 71, ${0.42 + pulse * 0.34})`;
+          ctx.lineWidth = 2.2;
+          ctx.setLineDash([8, 7]);
+          ctx.lineDashOffset = -nowSec * 28;
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y + 8);
+          ctx.lineTo(bs.x, bs.y + 12);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          const ring = ctx.createRadialGradient(bs.x, bs.y + 12, 6, bs.x, bs.y + 12, 46 + pulse * 10);
+          ring.addColorStop(0, `rgba(253, 224, 71, ${0.26 + pulse * 0.16})`);
+          ring.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = ring;
+          ctx.beginPath();
+          ctx.ellipse(bs.x, bs.y + 12, 54 + pulse * 10, 28 + pulse * 6, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
 
-      // Heavy-inked body block with subtle warm rim highlight
-      ctx.fillStyle = '#4B4854';
-      ctx.strokeStyle = '#0B0A0D';
-      ctx.lineWidth = 2.6;
-      ctx.fillRect(-10, -10, 20, 21);
-      ctx.strokeRect(-10, -10, 20, 21);
-      ctx.strokeStyle = 'rgba(245,212,150,0.42)';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(-9, -9, 18, 19);
-
-      // Head cap
-      ctx.fillStyle = '#8C858E';
-      ctx.strokeStyle = '#0B0A0D';
-      ctx.lineWidth = 2.2;
-      ctx.fillRect(-6, -16, 12, 8);
-      ctx.strokeRect(-6, -16, 12, 8);
-      // Warm visor spark
-      ctx.fillStyle = '#FDE68A';
-      ctx.fillRect(-3, -12, 2, 1.5);
-      ctx.fillRect(1, -12, 2, 1.5);
-      ctx.restore();
+      // Central walkable hero: Ironweight Swordbearer (reflecting selected PowerForm)
+      const campMoving = Math.hypot(p.vx, p.vy) > 10;
+      drawIronweightHero(ctx, {
+        x: p.x,
+        y: p.y,
+        scale: 1.24,
+        form: formRef.current,
+        weapon: weaponRef.current,
+        facing: p.facing,
+        actionState: 'idle',
+        walkCycle: p.walkCycle,
+        animTime: nowSec,
+        isMoving: campMoving,
+        moveAngle: p.facing,
+      });
 
       // Final soft outer edge vignette so scene dissolves smoothly into deep abyssal obsidian
       const edgeVig = ctx.createRadialGradient(SCENE_W / 2, SCENE_H * 0.49, 260, SCENE_W / 2, SCENE_H * 0.5, 580);
@@ -928,6 +985,21 @@ export const CampGreyboxScene: React.FC<CampGreyboxSceneProps> = ({
           p.vx = mx * PLAYER_SPEED;
           p.vy = my * PLAYER_SPEED;
           p.facing = Math.atan2(my, mx);
+          p.walkCycle += dt * 11.5;
+          p.stepDist += PLAYER_SPEED * dt;
+          if (p.stepDist >= 26) {
+            p.stepDist = 0;
+            p.stepFlip = !p.stepFlip;
+            const perp = p.facing + Math.PI / 2;
+            const side = p.stepFlip ? 5 : -5;
+            footprintsRef.current.push({
+              x: p.x + Math.cos(perp) * side,
+              y: p.y + 11 + Math.sin(perp) * side * 0.45,
+              facing: p.facing,
+              alpha: 0.65,
+            });
+            if (footprintsRef.current.length > 14) footprintsRef.current.shift();
+          }
         } else {
           p.vx = 0;
           p.vy = 0;
@@ -1056,14 +1128,28 @@ export const CampGreyboxScene: React.FC<CampGreyboxSceneProps> = ({
                           'linear-gradient(90deg, transparent 0%, #8C6D46 24%, #D8B86B 50%, #8C6D46 76%, transparent 100%)',
                       }}
                     />
-                    <span className="inline-flex items-center justify-center min-w-[20px] h-[19px] px-1.5 text-[11px] font-mono-num font-bold rounded-[2px] bg-gradient-to-b from-[#FDE68A] to-[#C89B49] text-[#140E08] border border-[#0B0A0D] shadow-[0_0_8px_rgba(245,194,102,0.55)]">
+                    <span className="inline-flex items-center justify-center min-w-[22px] h-[22px] px-1.5 text-[13px] font-mono-num font-bold rounded-[2px] bg-gradient-to-b from-[#FDE68A] to-[#C89B49] text-[#140E08] border border-[#0B0A0D] shadow-[0_0_8px_rgba(245,194,102,0.55)]">
                       F
                     </span>
-                    <span className="text-xs font-serif font-bold tracking-wide text-[#F3DFB6] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
+                    <span className="text-sm font-serif font-bold tracking-wide text-[#F3DFB6] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
                       {st.actionLabel}
                     </span>
                   </div>
                 </div>
+
+                {/* First-Run Golden Onboarding Marker above Blacksmith Mor */}
+                {st.id === 'blacksmith' && showBlacksmithGuide && !paused && (
+                  <div
+                    className={`pointer-events-none absolute left-1/2 -translate-x-1/2 z-30 whitespace-nowrap transition-all duration-150 ${
+                      isActive ? 'bottom-[calc(100%+36px)]' : 'bottom-[calc(100%+6px)]'
+                    }`}
+                  >
+                    <div className="camp-badge-breathe inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] border border-[#FDE047] bg-gradient-to-b from-[#784915] to-[#2e1808] text-[#FEF3C7] text-xs font-serif font-bold shadow-[0_0_16px_rgba(253,224,71,0.6)]">
+                      <span className="text-[#FDE047] font-mono-num">[!]</span>
+                      <span>首次访谈</span>
+                    </div>
+                  </div>
+                )}
 
                 {/* Breathing Glow & Totem Container */}
                 <div
@@ -1082,13 +1168,13 @@ export const CampGreyboxScene: React.FC<CampGreyboxSceneProps> = ({
                   {isExit && (
                     <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center pt-0.5 pb-2.5 leading-tight">
                       <span
-                        className={`text-[11px] font-serif font-bold tracking-wider drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] ${
-                          isActive ? 'text-[#FEF3C7]' : 'text-[#E5D3B3]'
+                        className={`text-[13px] font-serif font-bold tracking-wider drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] ${
+                          isActive ? 'text-[#FEF3C7]' : 'text-[#E8DEC8]'
                         }`}
                       >
                         {st.name}
                       </span>
-                      <span className="text-[9px] font-serif text-[#BFA57E] tracking-widest">
+                      <span className="text-[11px] font-serif text-[#E8DEC8]/85 tracking-widest">
                         {st.subtitle}
                       </span>
                     </div>
@@ -1097,7 +1183,7 @@ export const CampGreyboxScene: React.FC<CampGreyboxSceneProps> = ({
                   {/* Real Actionable Breathing Dark-Gold Corner Badge */}
                   {badge && (
                     <span
-                      className="camp-badge-breathe absolute -top-1.5 -right-1.5 min-w-[20px] h-[20px] px-1 flex items-center justify-center text-[10px] font-mono-num font-bold text-[#FEF3C7] rounded-[3px] border border-[#E5C58E] bg-gradient-to-b from-[#6B461D] to-[#2B190B] z-10"
+                      className="camp-badge-breathe absolute -top-1.5 -right-1.5 min-w-[22px] h-[22px] px-1 flex items-center justify-center text-[12px] font-mono-num font-bold text-[#FEF3C7] rounded-[3px] border border-[#E5C58E] bg-gradient-to-b from-[#6B461D] to-[#2B190B] z-10"
                       title={`可处理事项：${badge}`}
                     >
                       {badge}
@@ -1109,15 +1195,15 @@ export const CampGreyboxScene: React.FC<CampGreyboxSceneProps> = ({
                 {!isExit && (
                   <div className="mt-1 flex flex-col items-center leading-tight pointer-events-none">
                     <span
-                      className={`text-[12px] font-serif font-bold tracking-wider whitespace-nowrap drop-shadow-[0_2px_3px_rgba(0,0,0,0.98)] transition-colors ${
-                        isActive ? 'text-[#FFF3D6]' : 'text-[#E5D5BA]'
+                      className={`text-[14px] font-serif font-bold tracking-wider whitespace-nowrap drop-shadow-[0_2px_3px_rgba(0,0,0,0.98)] transition-colors ${
+                        isActive ? 'text-[#FFF3D6]' : 'text-[#E8DEC8]'
                       }`}
                     >
                       {st.name}
                     </span>
                     <span
-                      className="text-[10px] font-serif whitespace-nowrap drop-shadow-[0_1px_2px_rgba(0,0,0,0.98)] transition-colors"
-                      style={{ color: isActive ? st.accent : '#A39480' }}
+                      className="text-[12px] font-serif whitespace-nowrap drop-shadow-[0_1px_2px_rgba(0,0,0,0.98)] transition-colors"
+                      style={{ color: isActive ? st.accent : '#E8DEC8' }}
                     >
                       {st.subtitle}
                     </span>
@@ -1130,39 +1216,44 @@ export const CampGreyboxScene: React.FC<CampGreyboxSceneProps> = ({
 
         {/* 5. Top-Left Translucent Dark-Gold Resource Status Bar */}
         <div className="absolute top-3.5 left-4 z-20 flex flex-wrap items-center gap-3.5 px-4 py-2 rounded-[3px] bg-[#110E13]/88 border border-[#8C6D46]/70 backdrop-blur-[3px] shadow-[0_6px_24px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(235,204,148,0.2)]">
-          <div className="flex items-center gap-1.5 text-xs font-mono-num whitespace-nowrap">
+          <div className="flex items-center gap-1.5 text-[13px] font-serif font-bold text-[#F3DFB6] whitespace-nowrap">
+            <span>沉铁持剑者</span>
+            <span className="text-[11px] text-[#E8DEC8]/75 font-normal hidden md:inline">Ironweight Swordbearer</span>
+          </div>
+          <span className="text-[#8C6D46]/60 text-xs" aria-hidden="true">|</span>
+          <div className="flex items-center gap-1.5 text-[13px] font-mono-num whitespace-nowrap">
             <Coins className="w-3.5 h-3.5 text-[#E5C58E]" aria-hidden="true" />
-            <span className="text-[#B8AA96]">魂烬</span>
+            <span className="text-[#E8DEC8]">恶魔余烬</span>
             <strong className="text-[#FEF3C7]">{meta.souls}</strong>
           </div>
           <span className="text-[#8C6D46]/60 text-xs" aria-hidden="true">·</span>
-          <div className="flex items-center gap-1.5 text-xs font-mono-num whitespace-nowrap">
+          <div className="flex items-center gap-1.5 text-[13px] font-mono-num whitespace-nowrap">
             <Sparkles className="w-3.5 h-3.5 text-[#D8B86B]" aria-hidden="true" />
-            <span className="text-[#D8B86B]/90">结晶</span>
+            <span className="text-[#E8DEC8]">结晶</span>
             <strong className="text-[#F5E6C4]">{meta.celestialCrystals ?? 0}</strong>
           </div>
           <span className="text-[#8C6D46]/60 text-xs" aria-hidden="true">·</span>
-          <div className="flex items-center gap-1.5 text-xs font-mono-num whitespace-nowrap">
+          <div className="flex items-center gap-1.5 text-[13px] font-mono-num whitespace-nowrap">
             <Flame className="w-3.5 h-3.5 text-[#E34A45]" aria-hidden="true" />
-            <span className="text-[#E8918E]">余烬</span>
+            <span className="text-[#F2A6A4]">血坛余烬</span>
             <strong className="text-[#FFD6D4]">{meta.embers}</strong>
           </div>
           <span className="text-[#8C6D46]/60 text-xs" aria-hidden="true">·</span>
-          <div className="flex items-center gap-1.5 text-xs font-mono-num whitespace-nowrap">
+          <div className="flex items-center gap-1.5 text-[13px] font-mono-num whitespace-nowrap">
             <Gem className="w-3.5 h-3.5 text-[#84965B]" aria-hidden="true" />
-            <span className="text-[#A8BA7F]">兽魂</span>
+            <span className="text-[#C2D49A]">兽魂</span>
             <strong className="text-[#DCE8BD]">{meta.primalSouls ?? 0}</strong>
           </div>
           <span className="text-[#8C6D46]/60 text-xs" aria-hidden="true">·</span>
-          <div className="flex items-center gap-1.5 text-xs font-mono-num whitespace-nowrap">
+          <div className="flex items-center gap-1.5 text-[13px] font-mono-num whitespace-nowrap">
             <Package className="w-3.5 h-3.5 text-[#C8A878]" aria-hidden="true" />
-            <span className="text-[#C7B9A5]">遗物</span>
+            <span className="text-[#E8DEC8]">遗物</span>
             <strong className="text-[#F3DFB6]">{meta.stash.length}</strong>
           </div>
           {abyssDepth > 0 && (
             <>
               <span className="text-[#8C6D46]/60 text-xs" aria-hidden="true">·</span>
-              <span className="text-xs font-mono-num text-[#FF8A2B] whitespace-nowrap">
+              <span className="text-[13px] font-mono-num text-[#FF8A2B] whitespace-nowrap">
                 深渊 {abyssDepth} 级
               </span>
             </>
@@ -1178,7 +1269,7 @@ export const CampGreyboxScene: React.FC<CampGreyboxSceneProps> = ({
           }}
           title="强化与设置"
           aria-label="打开强化与设置"
-          className="gothic-iron-btn absolute top-3.5 right-4 z-20 flex items-center gap-2 px-3 py-2 text-xs font-serif font-semibold"
+          className="gothic-iron-btn absolute top-3.5 right-4 z-20 flex items-center gap-2 px-3 py-2 text-[13px] font-serif font-semibold"
         >
           <Settings className="w-4 h-4 text-[#E5C58E]" aria-hidden="true" />
           <span className="hidden sm:inline whitespace-nowrap">强化与设置</span>
@@ -1189,7 +1280,7 @@ export const CampGreyboxScene: React.FC<CampGreyboxSceneProps> = ({
           className="pointer-events-none absolute inset-x-0 bottom-2.5 z-10 flex items-center justify-center px-6"
         >
           <div
-            className="flex items-center gap-4 px-6 py-1 text-[11px] font-serif text-[#C7B9A5] whitespace-nowrap"
+            className="flex items-center gap-4 px-6 py-1 text-[13px] font-serif text-[#E8DEC8] whitespace-nowrap"
             style={{
               background:
                 'linear-gradient(90deg, transparent 0%, rgba(12,9,13,0.82) 18%, rgba(12,9,13,0.82) 82%, transparent 100%)',

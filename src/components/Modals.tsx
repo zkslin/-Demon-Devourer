@@ -182,7 +182,7 @@ const TarotDraftModal: React.FC<{
           >
             {hud.draftRerolled
               ? '本轮已重铸'
-              : `重铸牌阵 (-${hud.draftRerollCost} 魂烬 · ${hud.totalSouls})`}
+              : `重铸牌阵 (-${hud.draftRerollCost} 恶魔余烬 · ${hud.totalSouls})`}
           </GothicButton>
         </div>
 
@@ -459,23 +459,23 @@ export const Modals: React.FC<ModalsProps> = ({
   onChooseRest,
 }) => {
   if (hud.screen === 'POWER_ALTAR') {
-    const forms: PowerForm[] = ['wolf', 'sacred', 'demon', 'human'];
+    const forms: PowerForm[] = ['pact', 'demon', 'half_demon', 'sacred', 'wolf', 'human'];
     return (
-      <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/82 p-4 overflow-y-auto backdrop-blur-[2px]">
-        <GothicPanel className="w-full max-w-4xl" innerClassName="p-6 sm:p-7" cornerSize="lg">
+      <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/82 p-4 overflow-y-auto overflow-x-hidden backdrop-blur-[2px]">
+        <GothicPanel className="w-full max-w-5xl" innerClassName="p-6 sm:p-7" cornerSize="lg">
           <div className="border-b border-[#8C6D46]/40 pb-4 mb-5 text-center">
-            <p className="text-[11px] text-[#C8A878] font-serif tracking-[0.22em] uppercase">
+            <p className="text-xs text-[#C8A878] font-serif tracking-[0.22em] uppercase">
               Three Sources Altar
             </p>
             <GothicHeading as="h2" className="text-2xl sm:text-3xl mt-1" divider>
               三源力量圣坛 · 选择你的战斗规则
             </GothicHeading>
-            <p className="text-xs text-[#c7b9a5] mt-2">
+            <p className="text-sm text-[#E8DEC8] mt-2">
               力量不是简单的数值加成，而是彻底改变你的角色形态、攻击几何与战斗决策方式。
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
             {forms.map((f) => {
               const info = FORM_META[f];
               return (
@@ -486,24 +486,24 @@ export const Modals: React.FC<ModalsProps> = ({
                     soundEngine.playUiClick();
                     onSelectPower(f);
                   }}
-                  className="gothic-iron-btn text-left p-4.5 flex flex-col justify-between min-h-[164px]"
+                  className="gothic-iron-btn text-left p-4 flex flex-col justify-between min-h-[168px]"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-1.5">
                       <span
-                        className="text-lg font-serif font-bold tracking-wide"
+                        className="text-base font-serif font-bold tracking-wide"
                         style={{ color: info.accentColor }}
                       >
                         {info.name}
                       </span>
-                      <span className="text-[10px] tracking-widest uppercase text-[#b8aa96]">
-                        {info.english}
+                      <span className="text-[11px] tracking-wider uppercase text-[#E8DEC8]/80 shrink-0">
+                        {info.code}
                       </span>
                     </div>
                     <div className="text-xs text-[#f3dfb6] font-medium mb-2">{info.tagline}</div>
-                    <p className="text-xs text-[#c7b9a5] leading-relaxed mb-3">{info.ruleSummary}</p>
+                    <p className="text-[13px] text-[#E8DEC8] leading-relaxed mb-3">{info.ruleSummary}</p>
                   </div>
-                  <div className="pt-2.5 border-t border-[#8C6D46]/30 text-[11px] text-[#fca5a5]">
+                  <div className="pt-2 border-t border-[#8C6D46]/30 text-xs text-[#fca5a5]">
                     代价与约束：{info.tradeoff}
                   </div>
                 </button>
@@ -527,17 +527,17 @@ export const Modals: React.FC<ModalsProps> = ({
 
   if (hud.screen === 'REST_SHRINE') {
     return (
-      <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/82 p-4 overflow-y-auto backdrop-blur-[2px]">
-        <GothicPanel className="w-full max-w-3xl max-h-[92vh] overflow-y-auto" innerClassName="p-6" cornerSize="md">
+      <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/82 p-4 overflow-y-auto overflow-x-hidden backdrop-blur-[2px]">
+        <GothicPanel className="w-full max-w-3xl max-h-[92vh] overflow-y-auto overflow-x-hidden" innerClassName="p-6" cornerSize="md">
           <div className="flex flex-wrap items-baseline justify-between gap-2 mb-1">
             <GothicHeading as="h2" className="text-2xl">
               灰烬营火与赎罪祭坛
             </GothicHeading>
-            <span className="text-xs font-mono-num text-[#c7b9a5]">
-              当前腐蚀 {hud.curse}/100 · 可用魂烬 {hud.totalSouls}
+            <span className="text-[13px] font-mono-num text-[#E8DEC8]">
+              当前腐蚀 {hud.curse}/100 · 可用恶魔余烬 {hud.totalSouls}
             </span>
           </div>
-          <p className="text-xs text-[#b8aa96] mb-5">
+          <p className="text-sm text-[#E8DEC8] mb-5">
             前方即是区域领主审判厅，选择一项营火整备或赎罪祭坛交易。
           </p>
 
@@ -726,7 +726,7 @@ export const Modals: React.FC<ModalsProps> = ({
               <div className="text-sm font-bold text-[#f3dfb6] mt-0.5">{hud.kills}</div>
             </div>
             <div>
-              <div className="text-[11px] text-[#b8aa96]">获得魂烬</div>
+              <div className="text-[13px] text-[#E8DEC8]">获得恶魔余烬</div>
               <div className="text-sm font-bold text-[#fbbf24] mt-0.5">+{hud.soulsEarned}</div>
             </div>
           </div>

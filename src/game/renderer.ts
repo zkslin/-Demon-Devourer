@@ -1,6 +1,13 @@
 import { ARENA_BOUNDS, DUNGEON_ROOMS, ELEMENT_INFO, LOGICAL_HEIGHT, LOGICAL_WIDTH, RARITY_META } from './data';
 import { GameEngine } from './engine';
-import { CritFlashEffect, EnemyEntity, FloatingText, LootDrop, PowerForm, TelegraphZone } from './types';
+import { drawHeroFootprint, drawIronweightHero } from './heroSprite';
+import { CritFlashEffect, EnemyEntity, FloatingText, LootDrop, PowerForm, TelegraphZone, WeaponType } from './types';
+
+// Heavy dark-iron footstep residual trail in combat/title scene
+const combatFootprints: Array<{ x: number; y: number; facing: number; alpha: number; demon: boolean }> = [];
+let combatStepAccum = 0;
+let combatStepToggle = false;
+let lastHeroPos: { x: number; y: number } | null = null;
 
 // Cached HD-2D procedural stone arena textures (1280x720) per theme for 60fps performance
 const arenaCache: Record<'abbey' | 'crypt', HTMLCanvasElement | null> = {
@@ -432,7 +439,10 @@ export function renderGame(ctx: CanvasRenderingContext2D, engine: GameEngine, sc
       false,
       false,
       false,
-      img.facing
+      img.facing,
+      engine.player.weapon,
+      engine.player.demonUltTimer > 0,
+      engine.player.demonAvatarActive
     );
     ctx.restore();
   }
@@ -479,6 +489,40 @@ export function renderGame(ctx: CanvasRenderingContext2D, engine: GameEngine, sc
         pJitX = Math.cos(ang) * osc * amp;
         pJitY = Math.sin(ang) * osc * amp * 0.72;
       }
+      // Heavy dark-iron footstep residual imprints when moving
+      if (p.actionState !== 'dead') {
+        const curMoved = lastHeroPos ? Math.hypot(p.x - lastHeroPos.x, p.y - lastHeroPos.y) : 0;
+        if (curMoved > 0.3 && curMoved < 40) {
+          combatStepAccum += curMoved;
+          if (combatStepAccum >= 18) {
+            combatStepAccum = 0;
+            combatStepToggle = !combatStepToggle;
+            const perp = p.moveAngle + Math.PI / 2;
+            const side = combatStepToggle ? 4.2 : -4.2;
+            combatFootprints.push({
+              x: p.x + Math.cos(perp) * side,
+              y: p.y + 8 + Math.sin(perp) * side * 0.45,
+              facing: p.moveAngle,
+              alpha: 0.65,
+              demon: p.demonUltTimer > 0,
+            });
+            if (combatFootprints.length > 14) combatFootprints.shift();
+          }
+        }
+        lastHeroPos = { x: p.x, y: p.y };
+      } else {
+        lastHeroPos = null;
+      }
+      for (let i = combatFootprints.length - 1; i >= 0; i--) {
+        const fp = combatFootprints[i];
+        fp.alpha -= 0.014;
+        if (fp.alpha <= 0.02) {
+          combatFootprints.splice(i, 1);
+          continue;
+        }
+        drawHeroFootprint(ctx, fp.x, fp.y, fp.facing, fp.alpha, fp.demon);
+      }
+
       drawPlayerSprite(
         ctx,
         p.x + pJitX,
@@ -497,7 +541,10 @@ export function renderGame(ctx: CanvasRenderingContext2D, engine: GameEngine, sc
         p.invulnTimer > 0,
         Math.hypot(p.vx, p.vy) > 10,
         Boolean(p.currentAttack?.isHeavy),
-        p.moveAngle
+        p.moveAngle,
+        p.weapon,
+        p.demonUltTimer > 0,
+        p.demonAvatarActive
       );
       // Temporary Shield Ring (BLD_05)
       if (p.shield > 0) {
@@ -1299,7 +1346,13 @@ function drawRoomFeatures(ctx: CanvasRenderingContext2D, engine: GameEngine) {
       ctx.stroke();
 
       const distA = Math.hypot(engine.player.x - ax, engine.player.y - ry);
-      drawInteractPrompt(ctx, ax, ry - 36 + bob * 0.5, distA < 72 ? '[F] 净化祭坛' : '净化祭坛', distA < 72);
+      drawInteractPrompt(
+        ctx,
+        ax,
+        ry - 56 + bob * 0.5,
+        distA < 72 ? '[F] 净化祭坛 · 免费祝福' : '净化祭坛 · 免费祝福',
+        distA < 72
+      );
       ctx.restore();
     }
 
@@ -1357,7 +1410,13 @@ function drawRoomFeatures(ctx: CanvasRenderingContext2D, engine: GameEngine) {
       ctx.strokeRect(bx - 3, ry - 11, 6, 6);
 
       const distB = Math.hypot(engine.player.x - bx, engine.player.y - ry);
-      drawInteractPrompt(ctx, bx, ry - 30 + Math.sin(engine.time * 4.6) * 1.5, distB < 72 ? '[F] 恶魔宝箱' : '恶魔宝箱', distB < 72);
+      drawInteractPrompt(
+        ctx,
+        bx,
+        ry - 50 + Math.sin(engine.time * 4.6) * 1.5,
+        distB < 72 ? '[F] 恶魔宝箱 · +25腐蚀换双倍奖励' : '恶魔宝箱 · +25腐蚀换双倍奖励',
+        distB < 72
+      );
       ctx.restore();
     }
   }
@@ -1564,247 +1623,34 @@ function drawPlayerSprite(
   invuln = false,
   isMoving = false,
   isHeavy = false,
-  moveAngle = facing
+  moveAngle = facing,
+  weapon: WeaponType = 'dagger',
+  demonUltActive = false,
+  demonAvatarActive = false
 ) {
-  ctx.save();
-  // Snap to nearest physical backing pixel (RENDER_SCALE = 2) to eliminate sub-pixel outline shimmer
-  const drawX = Math.round(x * 2) / 2;
-  const drawY = Math.round(y * 2) / 2;
-  ctx.translate(drawX, drawY);
-
-  // Soft HD-2D Oblique Ground Shadow with 2px #0B0A0D inked contour
-  ctx.fillStyle = actionState === 'dead' ? 'rgba(0, 0, 0, 0.58)' : 'rgba(0, 0, 0, 0.52)';
-  ctx.strokeStyle = '#0B0A0D';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.ellipse(
-    2,
-    actionState === 'dead' ? 10 : 9,
-    actionState === 'dead' ? 16 : form === 'wolf' ? 15 : 12,
-    actionState === 'dead' ? 6.5 : 5.5,
-    0.1,
-    0,
-    Math.PI * 2
-  );
-  ctx.fill();
-  ctx.stroke();
-
-  // Form Aura Rings (hidden once defeated)
-  if (actionState !== 'dead') {
-    if (form === 'wolf' && wolfEnhanced) {
-      ctx.strokeStyle = 'rgba(245, 158, 11, 0.85)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.ellipse(0, 6, 18, 7.5, 0, 0, Math.PI * 2);
-      ctx.stroke();
-    } else if (form === 'sacred' && sacredJudgment) {
-      ctx.strokeStyle = 'rgba(253, 224, 71, 0.92)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.ellipse(0, 6, 17, 7.5, 0, 0, Math.PI * 2);
-      ctx.stroke();
-    } else if (form === 'demon' && pactDebt) {
-      ctx.strokeStyle = 'rgba(239, 68, 68, 0.82)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.ellipse(0, 6, 16, 6.5, 0, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-  }
-
-  if (invuln && actionState === 'dodge') {
-    ctx.globalAlpha = 0.7;
-  }
-
-  const flipX = Math.cos(facing) < 0 ? -1 : 1;
-  const bob =
-    form === 'wolf'
-      ? actionState === 'idle'
-        ? Math.sin(walkCycle) * 1.4 + Math.sin(animTime * 3) * 0.4
-        : 0
-      : actionState === 'idle' && !isMoving
-        ? Math.sin(animTime * 3) * 0.35
-        : 0;
-
-  if (hitFlash) {
-    ctx.filter = 'brightness(2.8)';
-  }
-
-  // Greybox Prototype Protagonist (no texture assets loaded or drawn)
-  const isRunning = isMoving && actionState === 'idle';
-  const isDodging = actionState === 'dodge';
-  const isDead = actionState === 'dead';
-  const isWolf = form === 'wolf';
-  const locoAngle = isDodging ? facing : moveAngle;
-  const activeAngle = isRunning || isDodging ? locoAngle : facing;
-  const stride = isRunning ? Math.sin(walkCycle) * 3.8 : 0;
-  const stepLiftA = isRunning ? Math.max(0, -Math.sin(walkCycle)) * 2.2 : 0;
-  const stepLiftB = isRunning ? Math.max(0, Math.sin(walkCycle)) * 2.2 : 0;
-  const crouchY = actionState === 'windup' ? 2.2 : actionState === 'active' ? -1.4 : isWolf ? 2.5 : 0;
-
-  // Subtle form accent ring so gameplay state stays readable in greybox mode
-  if (!isDead) {
-    if (form === 'sacred') {
-      ctx.strokeStyle = sacredJudgment ? '#fef08a' : 'rgba(250, 204, 21, 0.72)';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.arc(0, -24 + bob, 9.5, 0, Math.PI * 2);
-      ctx.stroke();
-    } else if (form === 'demon') {
-      ctx.strokeStyle = pactDebt ? 'rgba(239, 68, 68, 0.92)' : 'rgba(220, 38, 38, 0.55)';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.arc(0, -11 + bob, 14.5, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-  }
-
-  ctx.save();
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-
-  if (isDead) {
-    // Collapsed flat greybox dummy lying on the floor
-    ctx.rotate(Math.cos(facing) < 0 ? -0.18 : 0.18);
-    // Torso box
-    ctx.fillStyle = '#6b7280';
-    ctx.strokeStyle = '#0B0A0D';
-    ctx.lineWidth = 2;
-    ctx.fillRect(-14, 0, 22, 10);
-    ctx.strokeRect(-14, 0, 22, 10);
-    // Head box
-    ctx.fillStyle = '#9ca3af';
-    ctx.fillRect(8, -1, 10, 10);
-    ctx.strokeRect(8, -1, 10, 10);
-    // Minimal greybox X-cross marker
-    ctx.strokeStyle = '#374151';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(-12, 2);
-    ctx.lineTo(6, 8);
-    ctx.moveTo(6, 2);
-    ctx.lineTo(-12, 8);
-    ctx.stroke();
-    ctx.restore();
-    ctx.restore();
-    return;
-  }
-
-  if (isDodging) {
-    const leanSign = Math.cos(activeAngle) < 0 ? -1 : 1;
-    ctx.rotate(0.18 * leanSign);
-  }
-
-  // Legs (two neutral gray block boots driven by walkCycle)
-  ctx.fillStyle = '#4b5563';
-  ctx.strokeStyle = '#0B0A0D';
-  ctx.lineWidth = 1.8;
-  const legW = isWolf ? 6 : 5;
-  const legH = isWolf ? 8 : 9;
-  const leftLegX = -7 + stride * 0.65;
-  const rightLegX = 2 - stride * 0.65;
-  ctx.fillRect(leftLegX, -1 - stepLiftA, legW, legH);
-  ctx.strokeRect(leftLegX, -1 - stepLiftA, legW, legH);
-  ctx.fillRect(rightLegX, -1 - stepLiftB, legW, legH);
-  ctx.strokeRect(rightLegX, -1 - stepLiftB, legW, legH);
-
-  // Torso greybox (flat neutral slate-gray block with simple construction cross-line)
-  const torsoW = isWolf ? 20 : 16;
-  const torsoH = isWolf ? 15 : 17;
-  const torsoX = -torsoW / 2;
-  const torsoY = -torsoH - 1 + bob + crouchY;
-  ctx.fillStyle = '#9ca3af';
-  ctx.strokeStyle = '#0B0A0D';
-  ctx.lineWidth = 2;
-  ctx.fillRect(torsoX, torsoY, torsoW, torsoH);
-  ctx.strokeRect(torsoX, torsoY, torsoW, torsoH);
-
-  // Subtle top bevel & prototype greybox grid tick
-  ctx.fillStyle = '#d1d5db';
-  ctx.fillRect(torsoX + 1.5, torsoY + 1.5, torsoW - 3, 3.2);
-  ctx.strokeStyle = 'rgba(31, 41, 55, 0.45)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(torsoX + 2, torsoY + torsoH * 0.56);
-  ctx.lineTo(torsoX + torsoW - 2, torsoY + torsoH * 0.56);
-  ctx.moveTo(0, torsoY + 4);
-  ctx.lineTo(0, torsoY + torsoH - 2);
-  ctx.stroke();
-
-  // Head greybox
-  const headW = isWolf ? 14 : 12;
-  const headH = isWolf ? 11 : 12;
-  const headX = -headW / 2;
-  const headY = torsoY - headH + 1;
-  ctx.fillStyle = '#b4bac4';
-  ctx.strokeStyle = '#0B0A0D';
-  ctx.lineWidth = 2;
-  ctx.fillRect(headX, headY, headW, headH);
-  ctx.strokeRect(headX, headY, headW, headH);
-
-  // Minimal ear triangles when in wolf form (still pure greybox)
-  if (isWolf) {
-    ctx.fillStyle = '#6b7280';
-    ctx.beginPath();
-    ctx.moveTo(headX + 1, headY);
-    ctx.lineTo(headX + 2, headY - 6);
-    ctx.lineTo(headX + 6, headY);
-    ctx.moveTo(headX + headW - 1, headY);
-    ctx.lineTo(headX + headW - 2, headY - 6);
-    ctx.lineTo(headX + headW - 6, headY);
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  // Directional facing visor / indicator dot on head
-  const faceX = Math.cos(facing) * 3.2;
-  const faceY = Math.sin(facing) * 2.0;
-  ctx.fillStyle = form === 'demon' ? '#ef4444' : form === 'sacred' ? '#facc15' : form === 'wolf' ? '#f59e0b' : '#f3f4f6';
-  ctx.strokeStyle = '#0B0A0D';
-  ctx.lineWidth = 1.2;
-  ctx.fillRect(faceX - 2.6, headY + headH * 0.36 + faceY * 0.55 - 1.4, 5.2, 2.8);
-  ctx.strokeRect(faceX - 2.6, headY + headH * 0.36 + faceY * 0.55 - 1.4, 5.2, 2.8);
-
-  // Weapon greybox bar (rotates with aim & melee swing phase for clean readability)
-  const swingDir = comboStep === 2 ? -1 : 1;
-  const weaponAngleOffset =
-    actionState === 'windup'
-      ? -0.9 * swingDir
-      : actionState === 'active'
-        ? swingDir * (-0.9 + swingProg * 2.05)
-        : actionState === 'recovery'
-          ? swingDir * (0.95 - swingProg * 0.65)
-          : 0.25;
-  ctx.save();
-  ctx.translate(0, torsoY + torsoH * 0.45);
-  ctx.rotate(facing + weaponAngleOffset);
-  ctx.fillStyle = '#d1d5db';
-  ctx.strokeStyle = '#0B0A0D';
-  ctx.lineWidth = 1.6;
-  const weapLen = isHeavy ? 20 : isWolf ? 15 : 17;
-  const weapThick = isHeavy ? 5 : 4;
-  ctx.fillRect(9, -weapThick / 2, weapLen, weapThick);
-  ctx.strokeRect(9, -weapThick / 2, weapLen, weapThick);
-  ctx.restore();
-
-  // Crisp ground facing chevron arrow (greybox orientation guide)
-  ctx.save();
-  ctx.translate(Math.cos(facing) * 16, 4 + Math.sin(facing) * 10);
-  ctx.rotate(facing);
-  ctx.fillStyle = '#e5e7eb';
-  ctx.strokeStyle = '#0B0A0D';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.moveTo(5, 0);
-  ctx.lineTo(-2.5, -3.2);
-  ctx.lineTo(-2.5, 3.2);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  ctx.restore();
-
-  ctx.restore();
-  ctx.restore();
+  drawIronweightHero(ctx, {
+    x,
+    y,
+    scale: 1.06,
+    form,
+    weapon,
+    facing,
+    actionState,
+    swingProg,
+    wolfEnhanced,
+    sacredJudgment,
+    comboStep,
+    hitFlash,
+    walkCycle,
+    animTime,
+    pactDebt,
+    invuln,
+    isMoving,
+    isHeavy,
+    moveAngle,
+    demonUltActive,
+    demonAvatarActive,
+  });
 }
 
 function drawEnemy(
@@ -3130,42 +2976,10 @@ function drawDemonUltPlayerAura(
   ctx.fill();
   ctx.restore();
 
-  // 3. Swept translucent fiery-orange demon wings (0.65 opacity inherited)
-  for (const side of [-1, 1]) {
-    ctx.save();
-    ctx.scale(side, 1);
-    ctx.fillStyle = 'rgba(180, 46, 0, 0.72)';
-    ctx.strokeStyle = '#FF5400';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(4, -14);
-    ctx.quadraticCurveTo(18, -32 + flap, 30, -24 + flap * 1.2);
-    ctx.quadraticCurveTo(22, -16 + flap * 0.5, 25, -8 + flap * 0.4);
-    ctx.quadraticCurveTo(15, -10, 11, -3);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // 4. Curved glowing demonic crown horns perched above head
-  const headShift = Math.cos(facing) * 1.4;
-  ctx.save();
-  ctx.translate(headShift, -23);
-  for (const side of [-1, 1]) {
-    ctx.fillStyle = '#0B0A0D';
-    ctx.strokeStyle = '#FF5400';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(side * 4, 2);
-    ctx.quadraticCurveTo(side * 10, -4, side * 8, -11);
-    ctx.quadraticCurveTo(side * 6, -5, side * 2, -1);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  }
-  ctx.restore();
-
+  // 3. Wing glow & horns are now rendered directly inside drawIronweightHero behind/on the armor
+  // Keep this floor seal & volumetric ember aura cleanly beneath the awakened hero
+  void facing;
+  void flap;
   ctx.restore();
 }
 

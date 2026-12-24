@@ -8,7 +8,7 @@ export type GameScreen =
   | 'VICTORY'
   | 'GAME_OVER';
 
-export type PowerForm = 'human' | 'wolf' | 'sacred' | 'demon';
+export type PowerForm = 'human' | 'pact' | 'demon' | 'half_demon' | 'sacred' | 'wolf';
 
 export type WeaponType = 'dagger' | 'claws' | 'scythe';
 
@@ -53,8 +53,8 @@ export type BuildTag =
   | 'stagger';
 
 export type GearRarity = 'common' | 'rare' | 'epic' | 'cursed';
-export type GearSlot = 'weapon' | 'relic';
-export type LoadoutSlot = 'weapon' | 'relic1' | 'relic2';
+export type GearSlot = 'weapon' | 'armor' | 'relic';
+export type LoadoutSlot = 'weapon' | 'armor' | 'relic1' | 'relic2';
 
 export type GearMechanismKey =
   | 'dodge_flame_decoy'
@@ -87,8 +87,8 @@ export interface LootGear {
   tags: BuildTag[];
   affixes: GearAffix[];
   salvageValue: number;
-  baseStatType?: 'atk_add' | 'crit_rate_add';
-  baseRoll?: number; // Additive percentage roll (e.g., 6.0 means +6.0%)
+  baseStatType?: 'atk_add' | 'crit_rate_add' | 'hp_add';
+  baseRoll?: number; // Additive percentage or flat HP roll
   baseRollMin?: number;
   baseRollMax?: number; // Base cap before enhancement (+20% per level)
   enhanceLevel?: number; // 0..3

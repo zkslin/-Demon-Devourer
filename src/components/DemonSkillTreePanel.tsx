@@ -264,9 +264,9 @@ export const TriOriginAltarPanel: React.FC<TriOriginAltarPanelProps> = ({
   };
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-3.5 overflow-x-hidden min-w-0">
       {/* 1. Three Exclusive Altars Selector */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 min-w-0">
         {ALTAR_ORIGIN_ORDER.map((origin) => {
           const def = TRI_ORIGIN_ALTARS[origin];
           const isCurrent = selectedOrigin === origin;
@@ -277,7 +277,7 @@ export const TriOriginAltarPanel: React.FC<TriOriginAltarPanelProps> = ({
               key={origin}
               type="button"
               onClick={() => handleSelectOrigin(origin)}
-              className="text-left px-3.5 py-2.5 rounded-[3px] border transition-all cursor-pointer flex items-center justify-between gap-2.5"
+              className="text-left px-3.5 py-2.5 rounded-[3px] border transition-all cursor-pointer flex items-center justify-between gap-2.5 min-w-0"
               style={{
                 borderColor: isCurrent ? def.accent : 'rgba(140,109,70,0.4)',
                 background: isCurrent
@@ -290,21 +290,21 @@ export const TriOriginAltarPanel: React.FC<TriOriginAltarPanelProps> = ({
                 <OriginTotemSvg origin={origin} color={def.accent} size={24} />
                 <div className="min-w-0">
                   <div
-                    className="text-sm font-serif font-bold truncate"
-                    style={{ color: isCurrent ? def.accent : '#e5d9c5' }}
+                    className="text-base font-serif font-bold truncate"
+                    style={{ color: isCurrent ? def.accent : '#E8DEC8' }}
                   >
                     {def.name}
                   </div>
-                  <div className="text-[10px] font-mono-num text-[#b8aa96]">
+                  <div className="text-[12px] font-mono-num text-[#E8DEC8]">
                     {def.resourceLabel}：<span className="text-[#f3dfb6] font-bold">{bal}</span>
                   </div>
                 </div>
               </div>
               <div className="shrink-0 text-right font-mono-num">
-                <div className="text-[10px] text-[#9e9284]">激活容量</div>
+                <div className="text-[12px] text-[#E8DEC8]/85">激活容量</div>
                 <div
-                  className="text-xs font-bold"
-                  style={{ color: cap > 0 ? def.accent : '#786b62' }}
+                  className="text-sm font-bold"
+                  style={{ color: cap > 0 ? def.accent : '#b8aa96' }}
                 >
                   {cap}/{ALTAR_CAPACITY_PER_ORIGIN}
                 </div>
@@ -316,29 +316,29 @@ export const TriOriginAltarPanel: React.FC<TriOriginAltarPanelProps> = ({
 
       {/* 2. Capacity, Presets & Resource Actions Bar */}
       <div
-        className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-[3px] border bg-[#100c0e]/90"
+        className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-[3px] border bg-[#100c0e]/90 min-w-0"
         style={{ borderColor: altar.border }}
       >
-        <div className="flex flex-wrap items-center gap-3 text-xs font-mono-num">
+        <div className="flex flex-wrap items-center gap-3 text-[13px] font-mono-num">
           <div className="flex items-center gap-1.5">
             <OriginTotemSvg origin={selectedOrigin} color={altar.accent} size={16} />
-            <span className="text-[#b8aa96]">{altar.resourceLabel}</span>
+            <span className="text-[#E8DEC8]">{altar.resourceLabel}</span>
             <span className="text-base font-bold text-[#fde68a]">{resourceBalance}</span>
           </div>
           <span className="text-[#5c4a3a]" aria-hidden="true">|</span>
           <div>
-            <span className="text-[#b8aa96]">激活 </span>
+            <span className="text-[#E8DEC8]">激活 </span>
             <span className="font-bold" style={{ color: altar.accent }}>
               {usedCap}/{ALTAR_CAPACITY_PER_ORIGIN}
             </span>
           </div>
           <span className="text-[#5c4a3a]" aria-hidden="true">|</span>
           <div>
-            <span className="text-[#b8aa96]">已解锁 </span>
+            <span className="text-[#E8DEC8]">已解锁 </span>
             <span className="text-[#f3dfb6] font-bold">
               {unlockedCount}/{maxLevelsCount}
             </span>
-            <span className="text-[10px] text-[#9a8e80] ml-1.5">
+            <span className="text-[12px] text-[#E8DEC8]/80 ml-1.5">
               ({spentResource}/{fullAltarCost})
             </span>
           </div>
@@ -354,11 +354,11 @@ export const TriOriginAltarPanel: React.FC<TriOriginAltarPanelProps> = ({
                 key={idx}
                 type="button"
                 onClick={() => onApplyPreset(selectedOrigin, idx)}
-                className="px-2 py-1 text-[10px] font-serif rounded-[2px] border cursor-pointer transition-colors"
+                className="px-2.5 py-1 text-[12px] font-serif rounded-[2px] border cursor-pointer transition-colors"
                 style={{
                   borderColor: isSel ? altar.accent : 'rgba(140,109,70,0.45)',
                   backgroundColor: isSel ? altar.softBg : '#0e0a0c',
-                  color: isSel ? '#fdf4e1' : '#b8aa96',
+                  color: isSel ? '#fdf4e1' : '#E8DEC8',
                 }}
               >
                 {label}({presetPts})
@@ -369,7 +369,7 @@ export const TriOriginAltarPanel: React.FC<TriOriginAltarPanelProps> = ({
             type="button"
             title="保存当前激活配置到选中预设"
             onClick={() => onSavePreset(selectedOrigin, activePresetIdx)}
-            className="px-2 py-1 text-[10px] font-serif rounded-[2px] border border-[#8C6D46]/55 bg-[#151012] text-[#fde68a] hover:border-[#fde68a] cursor-pointer flex items-center gap-1"
+            className="px-2.5 py-1 text-[12px] font-serif rounded-[2px] border border-[#8C6D46]/55 bg-[#151012] text-[#fde68a] hover:border-[#fde68a] cursor-pointer flex items-center gap-1"
           >
             <Save className="w-3 h-3" />
             保存预设
@@ -379,7 +379,7 @@ export const TriOriginAltarPanel: React.FC<TriOriginAltarPanelProps> = ({
             title="免费清空当前激活点（不损失永久解锁）"
             disabled={usedCap <= 0}
             onClick={() => onClearActive(selectedOrigin)}
-            className="px-2 py-1 text-[10px] font-serif rounded-[2px] border border-[#8C6D46]/45 bg-[#120d10] text-[#d6ccb8] hover:border-[#c8a878] disabled:opacity-35 cursor-pointer flex items-center gap-1"
+            className="px-2.5 py-1 text-[12px] font-serif rounded-[2px] border border-[#8C6D46]/45 bg-[#120d10] text-[#E8DEC8] hover:border-[#c8a878] disabled:opacity-35 cursor-pointer flex items-center gap-1"
           >
             <Trash2 className="w-3 h-3" />
             免费洗点
@@ -388,11 +388,11 @@ export const TriOriginAltarPanel: React.FC<TriOriginAltarPanelProps> = ({
             type="button"
             disabled={spentResource <= 0}
             onClick={handleReset}
-            className="px-2 py-1 text-[10px] font-serif rounded-[2px] border disabled:opacity-35 cursor-pointer flex items-center gap-1"
+            className="px-2.5 py-1 text-[12px] font-serif rounded-[2px] border disabled:opacity-35 cursor-pointer flex items-center gap-1"
             style={{
               borderColor: confirmReset ? '#E34A45' : 'rgba(140,109,70,0.45)',
               backgroundColor: confirmReset ? 'rgba(227,74,69,0.22)' : '#120d10',
-              color: confirmReset ? '#fca5a5' : '#d6ccb8',
+              color: confirmReset ? '#fca5a5' : '#E8DEC8',
             }}
           >
             <RotateCcw className="w-3 h-3" />
@@ -406,7 +406,7 @@ export const TriOriginAltarPanel: React.FC<TriOriginAltarPanelProps> = ({
                 setConfirmReset(false);
                 onSwitchToPacts();
               }}
-              className="px-2 py-1 text-[10px] font-serif rounded-[2px] border border-[#E34A45]/55 bg-[#1b0f12] text-[#fca5a5] hover:border-[#FF5400] cursor-pointer flex items-center gap-1"
+              className="px-2.5 py-1 text-[12px] font-serif rounded-[2px] border border-[#E34A45]/55 bg-[#1b0f12] text-[#fca5a5] hover:border-[#FF5400] cursor-pointer flex items-center gap-1"
             >
               <Flame className="w-3 h-3" />
               深渊契约
@@ -430,27 +430,27 @@ export const TriOriginAltarPanel: React.FC<TriOriginAltarPanelProps> = ({
       </div>
 
       {/* 4. 3 Branches × 5 Tiers Grid (15 Nodes per Altar) */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 min-w-0">
         {originBranches.map((branch) => {
           const nodes = TRI_ORIGIN_NODES.filter((n) => n.branch === branch.id).sort((a, b) => a.tier - b.tier);
           const branchActPts = nodes.reduce((s, n) => s + getAltarNodeLevel(activeMap, n.id), 0);
           return (
             <div
               key={branch.id}
-              className="p-2.5 rounded-[3px] border bg-[#0c090b]/88 flex flex-col"
+              className="p-2.5 rounded-[3px] border bg-[#0c090b]/88 flex flex-col min-w-0"
               style={{ borderColor: altar.border }}
             >
               <div
-                className="flex items-center justify-between pb-2 mb-2 border-b"
+                className="flex items-center justify-between gap-2 pb-2 mb-2 border-b min-w-0"
                 style={{ borderColor: altar.border }}
               >
-                <div>
-                  <div className="text-xs font-serif font-bold" style={{ color: altar.accent }}>
+                <div className="min-w-0">
+                  <div className="text-[14px] font-serif font-bold truncate" style={{ color: altar.accent }}>
                     {branch.name}
                   </div>
-                  <div className="text-[10px] text-[#9e9284]">{branch.subtitle}</div>
+                  <div className="text-[12px] text-[#E8DEC8]/90">{branch.subtitle}</div>
                 </div>
-                <span className="text-[10px] font-mono-num px-1.5 py-0.5 bg-[#161012] border border-[#8C6D46]/40 text-[#f3dfb6] rounded-[2px]">
+                <span className="shrink-0 text-[12px] font-mono-num px-1.5 py-0.5 bg-[#161012] border border-[#8C6D46]/40 text-[#f3dfb6] rounded-[2px]">
                   激活 {branchActPts}
                 </span>
               </div>
@@ -504,20 +504,20 @@ export const TriOriginAltarPanel: React.FC<TriOriginAltarPanelProps> = ({
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-1">
                             <span
-                              className="text-[11px] font-serif font-bold truncate flex items-center gap-1"
-                              style={{ color: act > 0 ? '#fdf4e1' : unl > 0 ? '#d6ccb8' : '#85786e' }}
+                              className="text-[13.5px] font-serif font-bold truncate flex items-center gap-1"
+                              style={{ color: act > 0 ? '#fdf4e1' : unl > 0 ? '#E8DEC8' : '#b8aa96' }}
                             >
-                              {node.isUltimate && <Crown className="w-3 h-3 shrink-0 text-[#fde68a]" />}
+                              {node.isUltimate && <Crown className="w-3.5 h-3.5 shrink-0 text-[#fde68a]" />}
                               <span className="truncate">{node.name}</span>
                             </span>
-                            <span className="text-[10px] font-mono-num shrink-0">
+                            <span className="text-[12px] font-mono-num shrink-0">
                               {maxed ? (
                                 <span className="text-[#fde68a] flex items-center gap-0.5">
-                                  <Check className="w-2.5 h-2.5" />
+                                  <Check className="w-3 h-3" />
                                   {act}/{unl}
                                 </span>
                               ) : !reqUnl ? (
-                                <Lock className="w-2.5 h-2.5 text-[#6f635b]" />
+                                <Lock className="w-3 h-3 text-[#9e9284]" />
                               ) : (
                                 <span className={canAfford ? 'text-[#fde68a]' : 'text-[#f87171]'}>
                                   {cost}
@@ -526,8 +526,8 @@ export const TriOriginAltarPanel: React.FC<TriOriginAltarPanelProps> = ({
                             </span>
                           </div>
                           <div className="flex items-center justify-between gap-1 mt-0.5">
-                            <span className="text-[9.5px] text-[#a79b8c] truncate">{node.effectShort}</span>
-                            <span className="text-[9px] font-mono-num text-[#c7b9a5] shrink-0">
+                            <span className="text-[12px] text-[#E8DEC8]/90 truncate">{node.effectShort}</span>
+                            <span className="text-[11px] font-mono-num text-[#E8DEC8]/80 shrink-0">
                               T{node.tier} · {act}/{unl}/{node.maxLevel}
                             </span>
                           </div>
@@ -570,22 +570,22 @@ export const TriOriginAltarPanel: React.FC<TriOriginAltarPanelProps> = ({
           />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-serif font-bold text-[#fde68a] flex items-center gap-1">
-                {selectedDef.isUltimate && <Crown className="w-3.5 h-3.5 text-[#fde68a]" />}
+              <span className="text-base font-serif font-bold text-[#fde68a] flex items-center gap-1">
+                {selectedDef.isUltimate && <Crown className="w-4 h-4 text-[#fde68a]" />}
                 {selectedDef.name}
               </span>
-              <span className="text-[10px] font-mono-num px-1.5 py-0.5 bg-[#0e0a0b]/80 border border-[#8C6D46]/55 text-[#f3dfb6] rounded-[2px]">
+              <span className="text-[12px] font-mono-num px-1.5 py-0.5 bg-[#0e0a0b]/80 border border-[#8C6D46]/55 text-[#f3dfb6] rounded-[2px]">
                 {altar.name} · T{selectedDef.tier}
               </span>
-              <span className="text-[11px] font-mono-num text-[#d6ccb8]">
+              <span className="text-[13px] font-mono-num text-[#E8DEC8]">
                 解锁 {selUnlockedLv}/{selectedDef.maxLevel} · 激活 {selActiveLv}/{selUnlockedLv}
               </span>
             </div>
-            <p className="text-xs text-[#e7dcc9] leading-relaxed mt-1">{selectedDef.desc}</p>
-            <div className="flex flex-wrap items-center gap-3 mt-1 text-[10.5px]">
+            <p className="text-[14px] text-[#E8DEC8] leading-relaxed mt-1">{selectedDef.desc}</p>
+            <div className="flex flex-wrap items-center gap-3 mt-1 text-[12.5px]">
               {!selUnlockReqMet && selReqNode && (
                 <span className="text-[#fca5a5] flex items-center gap-1">
-                  <Lock className="w-3 h-3" /> 需先解锁【{selReqNode.name}】
+                  <Lock className="w-3.5 h-3.5" /> 需先解锁【{selReqNode.name}】
                 </span>
               )}
               {selUnlockReqMet && !selActiveReqMet && selReqNode && (
@@ -594,7 +594,7 @@ export const TriOriginAltarPanel: React.FC<TriOriginAltarPanelProps> = ({
               {selUltConflict && (
                 <span className="text-[#fca5a5]">同一力量最多激活 1 个 T5 终极天赋</span>
               )}
-              <span className="text-[#b8aa96]">※ 局内生效于出发时冻结的天赋快照，营地调整下局生效。</span>
+              <span className="text-[#E8DEC8]/85">※ 局内生效于出发时冻结的天赋快照，营地调整下局生效。</span>
             </div>
           </div>
         </div>
@@ -668,23 +668,23 @@ export const AbyssPactPanel: React.FC<AbyssPactPanelProps> = ({
   const abyssRollFloorPct = Math.round(Math.min(86, 40 + abyssDepth * 4.2));
 
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-3 gap-2.5 p-3 gothic-stone-slot border border-[#8C6D46]/55 rounded-[3px] text-center font-mono-num">
+    <div className="space-y-4 overflow-x-hidden min-w-0">
+      <div className="grid grid-cols-3 gap-2.5 p-3 gothic-stone-slot border border-[#8C6D46]/55 rounded-[3px] text-center font-mono-num min-w-0">
         <div>
-          <div className="text-[11px] text-[#b8aa96]">当前深渊深度</div>
-          <div className="text-lg font-bold text-[#FF5400] mt-0.5">{abyssDepth} / 11</div>
+          <div className="text-[13px] text-[#E8DEC8]">当前深渊深度</div>
+          <div className="text-xl font-bold text-[#FF5400] mt-0.5">{abyssDepth} / 11</div>
         </div>
         <div>
-          <div className="text-[11px] text-[#b8aa96]">三源资源加成</div>
-          <div className="text-lg font-bold text-[#fbbf24] mt-0.5">+{abyssEmberBonus}%</div>
+          <div className="text-[13px] text-[#E8DEC8]">三源资源加成</div>
+          <div className="text-xl font-bold text-[#fbbf24] mt-0.5">+{abyssEmberBonus}%</div>
         </div>
         <div>
-          <div className="text-[11px] text-[#b8aa96]">遗物保底下限</div>
-          <div className="text-lg font-bold text-[#93c5fd] mt-0.5">{abyssRollFloorPct}%+</div>
+          <div className="text-[13px] text-[#E8DEC8]">遗物保底下限</div>
+          <div className="text-xl font-bold text-[#93c5fd] mt-0.5">{abyssRollFloorPct}%+</div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 min-w-0">
         {ABYSS_PACT_POOL.map((pact) => {
           const active = activeAbyssPacts.includes(pact.key);
           return (
@@ -692,23 +692,23 @@ export const AbyssPactPanel: React.FC<AbyssPactPanelProps> = ({
               key={pact.key}
               type="button"
               onClick={() => onToggleAbyssPact(pact.key)}
-              className={`gothic-iron-btn text-left p-3.5 flex items-start justify-between gap-3 ${
+              className={`gothic-iron-btn text-left p-3.5 flex items-start justify-between gap-3 min-w-0 ${
                 active ? 'gothic-iron-btn-blood border-[#FF5400]' : ''
               }`}
             >
               <div className="min-w-0">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span
-                    className="text-sm font-serif font-bold"
+                    className="text-base font-serif font-bold"
                     style={{ color: active ? pact.accent : '#f3dfb6' }}
                   >
                     {pact.name}
                   </span>
-                  <span className="text-[10px] font-mono-num px-1.5 py-0.5 bg-[#0e0a0b] border border-[#8C6D46]/55 text-[#fde68a] rounded-[2px]">
+                  <span className="text-[12px] font-mono-num px-1.5 py-0.5 bg-[#0e0a0b] border border-[#8C6D46]/55 text-[#fde68a] rounded-[2px]">
                     +{pact.depth} 深度
                   </span>
                 </div>
-                <p className="text-xs text-[#d6ccb8] leading-relaxed mt-1.5">{pact.summary}</p>
+                <p className="text-[14px] text-[#E8DEC8] leading-relaxed mt-1.5">{pact.summary}</p>
               </div>
               <div
                 className={`shrink-0 mt-0.5 w-5 h-5 border rounded-[2px] flex items-center justify-center text-[11px] font-bold ${
@@ -725,7 +725,7 @@ export const AbyssPactPanel: React.FC<AbyssPactPanelProps> = ({
       </div>
 
       <div className="pt-3 border-t border-[#8C6D46]/35 flex flex-wrap items-center justify-between gap-3">
-        <div className="text-[11px] text-[#b8aa96]">
+        <div className="text-[13px] text-[#E8DEC8]">
           {abyssDepth === 0
             ? '当前未激活词缀，将以标准难度出发。'
             : `已激活 ${activeAbyssPacts.length} 条契约，局内左上角将常驻显示深渊深度。`}

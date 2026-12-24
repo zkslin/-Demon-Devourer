@@ -94,11 +94,9 @@ export default function App() {
         engine.switchWeapon('claws');
       } else if (e.code === 'Digit3') {
         engine.switchWeapon('scythe');
-      } else if (e.code === 'Digit4') {
-        engine.switchPlayerForm('demon');
       } else if (e.code === 'KeyF' || e.code === 'Enter') {
         engine.triggerActionInput('INTERACT');
-      } else if (e.code === 'KeyV' || e.code === 'KeyX') {
+      } else if (e.code === 'KeyV') {
         engine.triggerDemonUltimate();
       }
     };

@@ -107,15 +107,15 @@ export const GothicPanel: React.FC<GothicPanelProps> = ({
   onClick,
 }) => {
   const cSize = cornerSize === 'sm' ? 'w-9 h-9' : cornerSize === 'lg' ? 'w-14 h-14' : 'w-11 h-11';
-  const offset = cornerSize === 'sm' ? '-top-1 -left-1' : '-top-1.5 -left-1.5';
-  const offsetR = cornerSize === 'sm' ? '-top-1 -right-1' : '-top-1.5 -right-1.5';
-  const offsetBL = cornerSize === 'sm' ? '-bottom-1 -left-1' : '-bottom-1.5 -left-1.5';
-  const offsetBR = cornerSize === 'sm' ? '-bottom-1 -right-1' : '-bottom-1.5 -right-1.5';
+  const offset = 'top-0 left-0';
+  const offsetR = 'top-0 right-0';
+  const offsetBL = 'bottom-0 left-0';
+  const offsetBR = 'bottom-0 right-0';
 
   return (
     <div
       onClick={onClick}
-      className={`relative gothic-panel-bg rounded-[3px] border ${ACCENT_BORDER[accent]} ${className}`}
+      className={`relative gothic-panel-bg rounded-[3px] border overflow-x-hidden ${ACCENT_BORDER[accent]} ${className}`}
     >
       {/* Secondary inner antique bronze hairline */}
       <div
@@ -128,7 +128,7 @@ export const GothicPanel: React.FC<GothicPanelProps> = ({
       <ThornCornerSvg className={`absolute ${offsetBL} ${cSize} z-20 -scale-y-100`} />
       <ThornCornerSvg className={`absolute ${offsetBR} ${cSize} z-20 -scale-x-100 -scale-y-100`} />
 
-      <div className={`relative z-10 ${innerClassName}`}>{children}</div>
+      <div className={`relative z-10 min-w-0 ${innerClassName}`}>{children}</div>
     </div>
   );
 };

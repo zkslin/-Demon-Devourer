@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Volume2, VolumeX, Flame, Shield, Skull, Lock, Trophy, BookOpen, Sword, Gem, Heart, Sparkles } from 'lucide-react';
+import { Volume2, VolumeX, Flame, Shield, Skull, Trophy, BookOpen, Gem, Heart, Sparkles } from 'lucide-react';
 import { soundEngine } from '../game/audio';
+import { AnvilWorkshopPanel } from './AnvilWorkshopPanel';
 import { AbyssPactPanel, TriOriginAltarPanel } from './DemonSkillTreePanel';
 import { CampGreyboxScene, CampStationId } from './CampGreyboxScene';
 import {
@@ -9,7 +10,6 @@ import {
   GothicPanel,
   GrimoireSpread,
   MonsterInkArt,
-  SparkBurst,
   WaxSeal,
 } from './GothicUI';
 import {
@@ -17,19 +17,11 @@ import {
   ALTAR_CAPACITY_PER_ORIGIN,
   ALTAR_ORIGIN_ORDER,
   BESTIARY_DEFS,
-  BUILD_TAG_META,
   FORM_META,
-  GEAR_SLOT_LABELS,
   getAbyssDepth,
   getAchievementProgress,
   getBlacksmithDialogue,
-  getEffectiveBaseRollBounds,
   getOriginActivePoints,
-  getReforgeCost,
-  getSalvageEmberYield,
-  MAX_ENHANCE_LEVEL,
-  RARITY_META,
-  TEMPER_COSTS,
   WEAPON_META,
   WEAPON_ORDER,
 } from '../game/data';
@@ -39,7 +31,6 @@ import {
   AchievementCategory,
   AltarNodeId,
   BlacksmithDialogueEntry,
-  BuildTag,
   EnemyKind,
   LoadoutSlot,
   LootGear,
@@ -84,8 +75,9 @@ interface TitleScreenProps {
 
 const LOADOUT_SLOTS: { key: LoadoutSlot; label: string }[] = [
   { key: 'weapon', label: '主武器' },
-  { key: 'relic1', label: '恶魔遗器 1' },
-  { key: 'relic2', label: '恶魔遗器 2' },
+  { key: 'armor', label: '重甲' },
+  { key: 'relic1', label: '魔器槽 1' },
+  { key: 'relic2', label: '魔器槽 2' },
 ];
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
@@ -289,17 +281,17 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     },
     anvil: {
       title: '铁砧工坊 · 配装与淬火',
-      subtitle: `恶魔余烬 ${meta.embers} · 深渊魂烬 ${meta.souls} · 仓库魔器 ${meta.stash.length} 件`,
-      maxWidth: 'max-w-5xl',
+      subtitle: `血坛余烬 ${meta.embers} · 恶魔余烬 ${meta.souls} · 仓库魔器 ${meta.stash.length} 件`,
+      maxWidth: 'max-w-[1220px]',
     },
     altar: {
       title: '三源祭坛 · 45节点',
-      subtitle: `圣辉结晶 ${meta.celestialCrystals ?? 0} · 恶魔余烬 ${meta.embers} · 荒古兽魂 ${meta.primalSouls ?? 0}`,
+      subtitle: `圣辉结晶 ${meta.celestialCrystals ?? 0} · 血坛余烬 ${meta.embers} · 荒古兽魂 ${meta.primalSouls ?? 0}`,
       maxWidth: 'max-w-5xl',
     },
     forge: {
       title: '强化与设置',
-      subtitle: `深渊魂烬 ${meta.souls} · 局外锻造与战斗反馈选项`,
+      subtitle: `恶魔余烬 ${meta.souls} · 局外锻造与战斗反馈选项`,
       maxWidth: 'max-w-4xl',
     },
     achievements: {
@@ -332,21 +324,16 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     setActiveDialogue(getBlacksmithDialogue(meta));
   };
 
-  const equippedList = LOADOUT_SLOTS.map((s) => meta.loadout[s.key]).filter((g): g is LootGear => g !== null);
-  const totalFlatAtk = equippedList.reduce((sum, g) => sum + g.baseAtkFlat, 0);
-  const totalCorruption = equippedList.reduce((sum, g) => sum + g.corruption, 0);
-  const activeTags = Array.from(new Set(equippedList.flatMap((g) => g.tags))) as BuildTag[];
-
   return (
     <div className="absolute inset-0 z-20 flex flex-col justify-between p-6 md:p-10 bg-gradient-to-r from-[#09080b]/92 via-[#09080b]/68 to-transparent">
       {/* Top Quiet Meta Strip */}
       <div className="flex items-center justify-between text-xs text-[#a8a29e]">
-        <div className="flex flex-wrap items-center gap-3 font-mono-num">
-          <span>深渊魂烬：{meta.souls}</span>
+        <div className="flex flex-wrap items-center gap-3 font-mono-num text-[#E8DEC8]">
+          <span>恶魔余烬：{meta.souls}</span>
           <span aria-hidden="true">·</span>
           <span className="text-[#D8B86B]">圣辉结晶：{meta.celestialCrystals ?? 0}</span>
           <span aria-hidden="true">·</span>
-          <span className="text-[#E34A45]">恶魔余烬：{meta.embers}</span>
+          <span className="text-[#F28C88]">血坛余烬：{meta.embers}</span>
           <span aria-hidden="true">·</span>
           <span className="text-[#a3b874]">荒古兽魂：{meta.primalSouls ?? 0}</span>
           <span aria-hidden="true">·</span>
@@ -470,35 +457,39 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </GothicButton>
         </div>
 
-        {/* Optional Starting Form Quick Switch (Human by default, or test Three Sources right away) */}
-        <div className="border-t border-[#292430] pt-4 max-w-md">
-          <div className="text-xs text-[#9ca3af] mb-2">出征初始形态（地牢第二室亦可于三源祭坛抉择）</div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {(['human', 'wolf', 'sacred', 'demon'] as PowerForm[]).map((f) => {
+        {/* Starting Form Selector (P01-P05 + P00) */}
+        <div className="border-t border-[#292430] pt-4 max-w-xl">
+          <div className="text-[13px] text-[#E8DEC8] mb-2">
+            主控：<span className="text-[#F3DFB6] font-semibold">沉铁持剑者（Ironweight Swordbearer）</span> · 初始形态
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {(['pact', 'demon', 'half_demon', 'sacred', 'wolf', 'human'] as PowerForm[]).map((f) => {
               const active = selectedStartForm === f;
               return (
                 <button
                   key={f}
                   type="button"
                   onClick={() => setSelectedStartForm(f)}
-                  className={`px-2.5 py-2 text-xs text-left border transition-colors cursor-pointer ${
+                  className={`px-2.5 py-2 text-[13px] text-left border transition-colors cursor-pointer ${
                     active
                       ? 'bg-[#211c27] border-[#d97706] text-[#fef3c7]'
-                      : 'bg-[#110f15]/85 border-[#292430] text-[#a8a29e] hover:border-[#524a5e]'
+                      : 'bg-[#110f15]/85 border-[#292430] text-[#E8DEC8] hover:border-[#8C6D46]'
                   }`}
                 >
-                  <div className="font-semibold truncate">{FORM_META[f].name.split(' · ')[1] || FORM_META[f].name}</div>
+                  <div className="font-semibold truncate" style={{ color: active ? FORM_META[f].accentColor : undefined }}>
+                    {FORM_META[f].name}
+                  </div>
                 </button>
               );
             })}
           </div>
-          <div className="mt-1.5 text-[11px] text-[#d6d3d1] leading-snug">
+          <div className="mt-1.5 text-[12.5px] text-[#E8DEC8] leading-snug">
             <span className="font-semibold" style={{ color: FORM_META[selectedStartForm].accentColor }}>
               {FORM_META[selectedStartForm].tagline}
             </span>
-            <span className="text-[#a8a29e]"> · {FORM_META[selectedStartForm].ruleTitle}</span>
+            <span className="text-[#E8DEC8]/85"> · {FORM_META[selectedStartForm].ruleTitle}</span>
           </div>
-          <div className="text-xs text-[#9ca3af] mt-3 mb-2">出征初始武器（非战斗时可按 1 / 2 / 3 切换）</div>
+          <div className="text-[13px] text-[#E8DEC8] mt-3 mb-2">出征初始武器（非战斗时可按 1-3 切换武器）</div>
           <div className="grid grid-cols-3 gap-2">
             {WEAPON_ORDER.map((w) => {
               const info = WEAPON_META[w];
@@ -509,10 +500,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   type="button"
                   onClick={() => setSelectedStartWeapon(w)}
                   title={`${info.tagline} · ${info.passive}`}
-                  className={`px-2.5 py-2 text-xs text-left border transition-colors cursor-pointer ${
+                  className={`px-2.5 py-2 text-[13px] text-left border transition-colors cursor-pointer ${
                     active
                       ? 'bg-[#211c27] border-[#d97706] text-[#fef3c7]'
-                      : 'bg-[#110f15]/85 border-[#292430] text-[#a8a29e] hover:border-[#524a5e]'
+                      : 'bg-[#110f15]/85 border-[#292430] text-[#E8DEC8] hover:border-[#8C6D46]'
                   }`}
                 >
                   <div className="font-semibold truncate" style={{ color: active ? info.color : undefined }}>
@@ -522,21 +513,23 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               );
             })}
           </div>
-          <div className="mt-1.5 text-[11px] text-[#a8a29e] leading-snug">
+          <div className="mt-1.5 text-[12.5px] text-[#E8DEC8]/90 leading-snug">
             {WEAPON_META[selectedStartWeapon].passive}
           </div>
         </div>
       </div>
 
       {/* Single Bright Control-Hint Line (debug F3 lives inside Settings) */}
-      <div className="inline-block w-fit px-3 py-1.5 bg-[#0c0a10]/80 border border-[#2d2638] text-xs text-[#e7e5e4] font-mono-num tracking-wide">
-        <span className="text-[#fbbf24] font-semibold">WASD</span> 移动 · <span className="text-[#fbbf24] font-semibold">鼠标</span> 瞄准 · <span className="text-[#fbbf24] font-semibold">左键/J</span> 连击(长按巨镰旋风) · <span className="text-[#fbbf24] font-semibold">1-3</span> 切换武器 · <span className="text-[#fbbf24] font-semibold">右键/Q</span> 重击 · <span className="text-[#fbbf24] font-semibold">E</span> 突进斩 · <span className="text-[#fbbf24] font-semibold">R/4</span> 形态 · <span className="text-[#fbbf24] font-semibold">V/X</span> 恶魔变身 · <span className="text-[#fbbf24] font-semibold">Space</span> 闪避 · <span className="text-[#fbbf24] font-semibold">F</span> 交互
+      <div className="inline-block w-fit px-3 py-1.5 bg-[#0c0a10]/80 border border-[#2d2638] text-[13px] text-[#E8DEC8] font-mono-num tracking-wide">
+        <span className="text-[#fbbf24] font-semibold">WASD</span> 移动 · <span className="text-[#fbbf24] font-semibold">鼠标</span> 瞄准 · <span className="text-[#fbbf24] font-semibold">左键/J</span> 连击(长按巨镰旋风) · <span className="text-[#fbbf24] font-semibold">1-3</span> 切换武器（非战斗时） · <span className="text-[#fbbf24] font-semibold">右键/Q</span> 重击 · <span className="text-[#fbbf24] font-semibold">E</span> 突进斩 · <span className="text-[#fbbf24] font-semibold">R</span> 切换形态 · <span className="text-[#fbbf24] font-semibold">V</span> 魔魂解放 · <span className="text-[#fbbf24] font-semibold">Space</span> 闪避 · <span className="text-[#fbbf24] font-semibold">F</span> 交互
       </div>
 
-      {/* Walkable Greybox Camp Scene (opened exclusively by 营地整备与设置) */}
+      {/* Walkable Dark Abyssal Camp Scene (opened exclusively by 营地整备与设置) */}
       {showCampScene && (
         <CampGreyboxScene
           meta={meta}
+          form={selectedStartForm}
+          weapon={selectedStartWeapon}
           paused={isSingleStationMode}
           onInteractStation={handleCampStationInteract}
           onExitToTitle={() => {
@@ -550,29 +543,35 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       {(showCamp || isSingleStationMode) && (
         <div
           data-camp-modal="true"
-          className="fixed inset-0 z-40 flex items-center justify-center bg-black/84 p-3 sm:p-4 overflow-y-auto backdrop-blur-[2px]"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/84 p-3 sm:p-4 overflow-y-auto overflow-x-hidden backdrop-blur-[2px]"
         >
           <GothicPanel
-            className={`w-full ${isSingleStationMode ? singleStationMeta[activeModalSection].maxWidth : 'max-w-5xl'} max-h-[93vh] overflow-y-auto`}
-            innerClassName="p-5 md:p-6"
+            className={`w-full ${
+              activeModalSection === 'anvil'
+                ? 'max-w-[1220px] dd-woodgrain-bg'
+                : isSingleStationMode
+                  ? singleStationMeta[activeModalSection].maxWidth
+                  : 'max-w-5xl'
+            } max-h-[93vh] overflow-y-auto overflow-x-hidden`}
+            innerClassName="p-5 md:p-6 min-w-0"
             accent={isSingleStationMode ? singleStationMeta[activeModalSection].accent : undefined}
             cornerSize="lg"
           >
             <div className="flex items-center justify-between pb-4 mb-4 border-b border-[#8C6D46]/40">
-              <div>
+              <div className="min-w-0">
                 <GothicHeading as="h2" className="text-xl sm:text-2xl">
                   {isSingleStationMode
                     ? singleStationMeta[activeModalSection].title
                     : '灰烬营地 · 铁砧重铸与魔典藏室'}
                 </GothicHeading>
-                <p className="text-xs text-[#c7b9a5] mt-1 font-mono-num">
+                <p className="text-[13.5px] text-[#E8DEC8] mt-1 font-mono-num">
                   {isSingleStationMode ? (
                     singleStationMeta[activeModalSection].subtitle
                   ) : (
                     <>
-                      深渊魂烬：<span className="text-[#fef3c7] font-semibold">{meta.souls}</span>
+                      恶魔余烬：<span className="text-[#fef3c7] font-semibold">{meta.souls}</span>
                       <span className="mx-2 text-[#8C6D46]">·</span>
-                      恶魔余烬：<span className="text-[#ff8a8a] font-semibold">{meta.embers}</span>
+                      血坛余烬：<span className="text-[#ff8a8a] font-semibold">{meta.embers}</span>
                       <span className="mx-2 text-[#8C6D46]">·</span>
                       仓库魔器：{meta.stash.length} 件
                     </>
@@ -582,7 +581,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               <GothicButton
                 variant="iron"
                 onClick={() => { soundEngine.playUiClick(); closeCamp(); }}
-                className="px-4 py-1.5 text-xs font-serif"
+                className="px-4 py-1.5 text-[13px] font-serif shrink-0"
               >
                 返回
               </GothicButton>
@@ -592,14 +591,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             {(!isSingleStationMode || activeModalSection === 'blacksmith') && (
               <div className="mb-4 px-4 py-3 gothic-stone-slot border border-[#8C6D46]/45 rounded-[3px]">
               <div className="flex items-center justify-between gap-2">
-                <div className="text-xs font-serif font-bold text-[#e5c58e] tracking-wide">
+                <div className="text-sm font-serif font-bold text-[#e5c58e] tracking-wide">
                   {npcDialogue.speaker}
                 </div>
                 {npcDialogue.id.startsWith('DLG_STORY_') && (
-                  <span className="text-[10px] text-[#c7b9a5]">营地事件</span>
+                  <span className="text-[12px] text-[#E8DEC8]">营地事件</span>
                 )}
               </div>
-              <p className="text-xs text-[#efe6d5] leading-relaxed mt-1">“{npcDialogue.text}”</p>
+              <p className="text-[14px] text-[#E8DEC8] leading-relaxed mt-1">“{npcDialogue.text}”</p>
 
               {npcDialogue.optionA && npcDialogue.optionB && !selectedChoice && (
                 <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -729,400 +728,24 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 }}
               />
             ) : activeModalSection === 'anvil' ? (
-              <div className="space-y-4">
-                {meta.story.deathCount >= 1 && meta.embers > 0 && (
-                  <div className="px-3.5 py-2 gothic-parchment text-[11px] text-[#fde68a]">
-                    铁匠提示：① 左侧凹槽选中魔器上砧 → ② 右侧羊皮纸蓝图【淬火】提升上限 → ③ 【重铸数值】可自由保留旧值，零风险强化。
-                  </div>
-                )}
-
-                {/* Active Loadout Summary Strip */}
-                <div className="px-3.5 py-2 gothic-stone-slot border border-[#8C6D46]/45 rounded-[3px] flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="flex flex-wrap items-center gap-4 font-mono-num">
-                    <span className="text-[#f3dfb6]">基础攻击 +{totalFlatAtk}/15</span>
-                    <span className={totalCorruption > 0 ? 'text-[#fb7185]' : 'text-[#b8aa96]'}>
-                      初始污染 {totalCorruption}（T{Math.floor(totalCorruption / 20)}）
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] text-[#b8aa96]">激活流派:</span>
-                    {activeTags.length > 0 ? (
-                      activeTags.map((tag) => (
-                        <span
-                          key={tag}
-                          style={{ color: BUILD_TAG_META[tag].color }}
-                          className="text-[11px] font-semibold"
-                        >
-                          [{BUILD_TAG_META[tag].label}]
-                        </span>
-                      ))
-                    ) : (
-                      <span className="text-[11px] text-[#6b625a]">暂无</span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Dual-Column Blacksmith Anvil Workbench */}
-                <div className="grid grid-cols-1 lg:grid-cols-[310px_1fr] gap-4 items-stretch">
-                  {/* Left Column: Recessed Slate-Stone Gear Slot Grid */}
-                  <div className="gothic-stone-slot border border-[#8C6D46]/55 rounded-[4px] p-3.5 flex flex-col">
-                    <div className="flex items-center justify-between text-[11px] text-[#d4af6e] font-serif font-bold tracking-wider mb-2.5 pb-1.5 border-b border-[#8C6D46]/30">
-                      <span>装备石槽 · 点击上砧</span>
-                      <span className="font-mono-num text-[#c7b9a5]">{allGearList.length} 件</span>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2 max-h-[430px] overflow-y-auto pr-1">
-                      {allGearList.map(({ gear, equippedSlot }) => {
-                        const rInfo = RARITY_META[gear.rarity];
-                        const isSelected = selectedEntry?.gear.id === gear.id;
-                        const primaryTag = gear.tags[0];
-                        const tagColor = primaryTag ? BUILD_TAG_META[primaryTag].color : '#8C6D46';
-                        const lv = gear.enhanceLevel ?? 0;
-
-                        return (
-                          <button
-                            key={`${equippedSlot ?? 'stash'}-${gear.id}`}
-                            type="button"
-                            disabled={Boolean(pendingReforge && !isSelected)}
-                            onClick={() => {
-                              soundEngine.playUiClick();
-                              cancelHoldSalvage();
-                              setSelectedGearId(gear.id);
-                            }}
-                            className={`gothic-stone-slot w-full text-left p-2.5 rounded-[3px] border transition-all flex items-center gap-3 ${
-                              isSelected
-                                ? 'border-[#E5C58E] shadow-[inset_0_0_16px_rgba(255,140,26,0.22),0_0_14px_rgba(200,168,120,0.25)]'
-                                : 'border-[#4a3c2f]/80 hover:border-[#8C6D46]'
-                            } ${pendingReforge && !isSelected ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'}`}
-                          >
-                            {/* Gear Icon Badge glowing with primary school tag color */}
-                            <div
-                              className="relative w-11 h-11 shrink-0 rounded-[3px] border border-[#8C6D46]/70 flex items-center justify-center shadow-[inset_0_2px_6px_rgba(0,0,0,0.85)]"
-                              style={{
-                                background: `radial-gradient(circle at 50% 45%, ${tagColor}55 0%, ${tagColor}18 58%, #100c0e 100%)`,
-                                boxShadow: `inset 0 0 12px ${tagColor}44, 0 0 10px ${tagColor}2e`,
-                              }}
-                            >
-                              {gear.slot === 'weapon' ? (
-                                <Sword className="w-5 h-5" style={{ color: rInfo.color }} />
-                              ) : (
-                                <Gem className="w-5 h-5" style={{ color: rInfo.color }} />
-                              )}
-                              {lv > 0 && (
-                                <span className="absolute -bottom-1 -right-1 px-1 text-[9px] font-mono-num font-bold bg-[#1a120b] border border-[#C8A878] text-[#fde68a] rounded-[2px]">
-                                  +{lv}
-                                </span>
-                              )}
-                            </div>
-
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center justify-between gap-1.5">
-                                <span
-                                  className="text-xs font-serif font-bold truncate"
-                                  style={{ color: rInfo.color }}
-                                >
-                                  {gear.name}
-                                </span>
-                                {equippedSlot && (
-                                  <span className="text-[9px] px-1 py-0.2 bg-[#3d2914] border border-[#C8A878]/70 text-[#fde68a] rounded-[2px] shrink-0 font-mono-num">
-                                    已装
-                                  </span>
-                                )}
-                              </div>
-                              <div className="flex items-center justify-between mt-1 text-[10px] text-[#b8aa96]">
-                                <span>
-                                  {GEAR_SLOT_LABELS[gear.slot]} · {rInfo.label}
-                                </span>
-                                {primaryTag && (
-                                  <span className="font-semibold" style={{ color: tagColor }}>
-                                    [{BUILD_TAG_META[primaryTag].label}]
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Right Column: Scorched Parchment Blueprint on Iron Anvil */}
-                  <div className="gothic-parchment relative rounded-[4px] p-5 flex flex-col justify-between gap-4">
-                    {/* Subtle spark splash feedback anchored in center of anvil blueprint */}
-                    <SparkBurst burstKey={anvilSparkKey} />
-
-                    {selectedEntry ? (
-                      (() => {
-                        const gear = selectedEntry.gear;
-                        const rInfo = RARITY_META[gear.rarity];
-                        const bounds = getEffectiveBaseRollBounds(gear);
-                        const reforgeCost = getReforgeCost(gear);
-                        const span = Math.max(0.1, bounds.max - bounds.min);
-                        const pct = Math.max(0, Math.min(100, ((bounds.current - bounds.min) / span) * 100));
-                        const canReforge =
-                          !pendingReforge &&
-                          meta.embers >= reforgeCost.embers &&
-                          meta.souls >= reforgeCost.souls;
-                        const emberYield = getSalvageEmberYield(gear);
-                        const curLv = gear.enhanceLevel ?? 0;
-                        const isMax = curLv >= MAX_ENHANCE_LEVEL;
-                        const nextCost = !isMax ? TEMPER_COSTS[curLv + 1] : null;
-                        const canTemper =
-                          !pendingReforge &&
-                          nextCost !== null &&
-                          meta.embers >= nextCost.embers &&
-                          meta.souls >= nextCost.souls;
-                        const primaryTag = gear.tags[0];
-                        const tagColor = primaryTag ? BUILD_TAG_META[primaryTag].color : '#C8A878';
-
-                        return (
-                          <>
-                            {/* Blueprint Header */}
-                            <div className="pb-3 border-b border-[#8C6D46]/40 flex flex-wrap items-start justify-between gap-3">
-                              <div className="flex items-center gap-3">
-                                <div
-                                  className="w-12 h-12 rounded-[3px] border border-[#C8A878]/80 flex items-center justify-center shrink-0"
-                                  style={{
-                                    background: `radial-gradient(circle, ${tagColor}50 0%, #140d0a 80%)`,
-                                    boxShadow: `0 0 14px ${tagColor}38`,
-                                  }}
-                                >
-                                  {gear.slot === 'weapon' ? (
-                                    <Sword className="w-6 h-6" style={{ color: rInfo.color }} />
-                                  ) : (
-                                    <Gem className="w-6 h-6" style={{ color: rInfo.color }} />
-                                  )}
-                                </div>
-                                <div>
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <h3
-                                      className="text-lg font-bold font-serif tracking-wide"
-                                      style={{ color: rInfo.color, textShadow: '0 2px 4px rgba(0,0,0,0.9)' }}
-                                    >
-                                      {gear.name}
-                                      {bounds.enhanceLevel > 0 ? ` +${bounds.enhanceLevel}` : ''}
-                                    </h3>
-                                    <span className="text-[10px] text-[#d6ccb8] border border-[#8C6D46]/50 px-1.5 py-0.5 rounded-[2px]">
-                                      {GEAR_SLOT_LABELS[gear.slot]} · {rInfo.label}
-                                    </span>
-                                  </div>
-                                  <div className="text-[11px] text-[#c7b9a5] mt-1 font-mono-num">
-                                    固定基础 +{gear.baseAtkFlat} · 污染值 +{gear.corruption}
-                                    {selectedEntry.equippedSlot ? ' · 当前已穿戴' : ' · 位于仓库'}
-                                  </div>
-                                </div>
-                              </div>
-
-                              {selectedEntry.equippedSlot ? (
-                                <GothicButton
-                                  variant="iron"
-                                  disabled={Boolean(pendingReforge)}
-                                  onClick={() => {
-                                    soundEngine.playUiClick();
-                                    onUnequipSlot(selectedEntry.equippedSlot!);
-                                  }}
-                                  className="px-3.5 py-1.5 text-xs font-serif"
-                                >
-                                  卸下装备
-                                </GothicButton>
-                              ) : (
-                                <GothicButton
-                                  variant="gold"
-                                  disabled={Boolean(pendingReforge)}
-                                  onClick={() => {
-                                    soundEngine.playUiClick();
-                                    onEquipGear(gear.id);
-                                  }}
-                                  className="px-3.5 py-1.5 text-xs font-serif font-bold"
-                                >
-                                  穿戴上阵
-                                </GothicButton>
-                              )}
-                            </div>
-
-                            {/* Reforgeable Additive Base Stat */}
-                            <div className="p-3.5 gothic-stone-slot rounded-[3px] border border-[#8C6D46]/45 space-y-2.5">
-                              <div className="flex items-center justify-between text-xs">
-                                <span className="text-[#d6ccb8] font-serif">可洗练 · 加法基础词条</span>
-                                <span className="font-mono-num text-[#fef3c7] font-bold text-sm">
-                                  {bounds.label} +{bounds.current.toFixed(1)}%
-                                </span>
-                              </div>
-                              <div className="h-2.5 bg-[#0e0a0b] border border-[#5c4732] rounded-[2px] overflow-hidden">
-                                <div
-                                  className="h-full bg-gradient-to-r from-[#8f4c12] via-[#d97706] to-[#fde047] transition-all"
-                                  style={{ width: `${pct}%` }}
-                                />
-                              </div>
-                              <div className="flex items-center justify-between text-[10px] font-mono-num text-[#b8aa96]">
-                                <span>最小 {bounds.min.toFixed(1)}%</span>
-                                <span>当前档位 {Math.round(pct)}%</span>
-                                <span>上限 {bounds.max.toFixed(1)}%</span>
-                              </div>
-
-                              {/* Pending Reforge Keep / Replace Banner */}
-                              {pendingReforge && pendingReforge.gearId === gear.id ? (
-                                <div className="pt-2 border-t border-[#8C6D46]/35 flex flex-wrap items-center justify-between gap-2">
-                                  <div className="text-xs font-mono-num flex items-center gap-3">
-                                    <span className="text-[#b8aa96]">
-                                      旧值 +{pendingReforge.prevRoll.toFixed(1)}%
-                                    </span>
-                                    <span className="text-[#8C6D46]">→</span>
-                                    <span
-                                      className={`font-bold ${
-                                        pendingReforge.nextRoll > pendingReforge.prevRoll
-                                          ? 'text-[#4ade80]'
-                                          : pendingReforge.nextRoll < pendingReforge.prevRoll
-                                            ? 'text-[#fb7185]'
-                                            : 'text-[#fef3c7]'
-                                      }`}
-                                    >
-                                      新值 +{pendingReforge.nextRoll.toFixed(1)}%
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center gap-2">
-                                    <GothicButton
-                                      variant="gold"
-                                      onClick={() => {
-                                        soundEngine.playUiClick();
-                                        onApplyBaseReforge(pendingReforge.gearId, pendingReforge.nextRoll);
-                                        setPendingReforge(null);
-                                      }}
-                                      className="px-3 py-1 text-[11px] font-serif font-bold"
-                                    >
-                                      替换新值
-                                    </GothicButton>
-                                    <GothicButton
-                                      variant="iron"
-                                      onClick={() => {
-                                        soundEngine.playUiClick();
-                                        setPendingReforge(null);
-                                      }}
-                                      className="px-3 py-1 text-[11px] font-serif"
-                                    >
-                                      保留旧值
-                                    </GothicButton>
-                                  </div>
-                                </div>
-                              ) : (
-                                <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
-                                  <span className="text-[11px] text-[#c7b9a5] font-mono-num">
-                                    重铸消耗：{reforgeCost.embers} 余烬 + {reforgeCost.souls} 魂烬
-                                    {reforgeCost.mult > 1 ? ` (${reforgeCost.mult.toFixed(1)}×)` : ''}
-                                  </span>
-                                  <GothicButton
-                                    variant="iron"
-                                    sparkOnClick
-                                    disabled={!canReforge}
-                                    onClick={() => {
-                                      const res = onRollBaseReforge(gear.id);
-                                      if (res) {
-                                        soundEngine.playAnvilStrike();
-                                        setAnvilSparkKey((k) => k + 1);
-                                        setPendingReforge({ gearId: gear.id, ...res });
-                                      }
-                                    }}
-                                    className="px-4 py-1.5 text-xs font-serif font-bold tracking-wide"
-                                  >
-                                    重铸数值
-                                  </GothicButton>
-                                </div>
-                              )}
-                            </div>
-
-                            {/* Locked Core Mechanism Affixes */}
-                            <div className="p-3.5 bg-[#19110d]/85 border border-[#8C6D46]/65 rounded-[3px] space-y-2">
-                              <div className="flex items-center gap-1.5 text-xs font-serif font-bold text-[#e5c58e]">
-                                <Lock className="w-3.5 h-3.5 text-[#C8A878]" />
-                                <span>锁定不可变 · 核心流派机制</span>
-                              </div>
-                              <div className="space-y-1.5">
-                                {gear.affixes.map((a, idx) => (
-                                  <div key={idx} className="text-xs leading-relaxed">
-                                    <span className="text-[#fde68a] font-semibold">{a.label}</span>
-                                    <span className="text-[#dfd4c0]"> · {a.summary}</span>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-
-                            {/* Anvil Temper + Materials Strip */}
-                            <div className="p-3.5 gothic-stone-slot rounded-[3px] border border-[#8C6D46]/45 flex flex-wrap items-center justify-between gap-3">
-                              <div className="space-y-1 min-w-[200px] flex-1">
-                                <div className="flex items-center gap-2 text-xs">
-                                  <Flame className="w-3.5 h-3.5 text-[#FF5400]" />
-                                  <span className="font-serif font-bold text-[#f3dfb6]">
-                                    恶魔淬火 +{curLv} / +{MAX_ENHANCE_LEVEL}
-                                  </span>
-                                </div>
-                                {isMax ? (
-                                  <div className="text-[11px] text-[#4ade80]">
-                                    已淬火至满级（权重加成 +15% · 上限 +60%）
-                                  </div>
-                                ) : (
-                                  <div className="text-[11px] text-[#c7b9a5] font-mono-num">
-                                    升至 +{curLv + 1}：上限 +20% / 权重 +5% · 耗 {nextCost?.embers} 余烬 + {nextCost?.souls} 魂烬
-                                  </div>
-                                )}
-                              </div>
-
-                              {!isMax && (
-                                <GothicButton
-                                  variant="gold"
-                                  sparkOnClick
-                                  disabled={!canTemper}
-                                  onClick={() => {
-                                    const ok = onTemperGear(gear.id);
-                                    if (ok) {
-                                      soundEngine.playAnvilStrike();
-                                      setAnvilSparkKey((k) => k + 1);
-                                    }
-                                  }}
-                                  className="px-5 py-2 text-xs font-serif font-bold tracking-wide"
-                                >
-                                  淬火至 +{curLv + 1}
-                                </GothicButton>
-                              )}
-                            </div>
-
-                            {/* Hold-to-Salvage Footer */}
-                            <div className="pt-1 flex flex-wrap items-center justify-between gap-3 border-t border-[#8C6D46]/30">
-                              <span className="text-[11px] text-[#b8aa96]">
-                                {selectedEntry.equippedSlot
-                                  ? '卸下后可长按分解为恶魔余烬'
-                                  : `长按 0.8 秒分解：+${emberYield} 恶魔余烬 / +${gear.salvageValue} 魂烬`}
-                              </span>
-                              {!selectedEntry.equippedSlot && (
-                                <button
-                                  type="button"
-                                  disabled={Boolean(pendingReforge)}
-                                  onPointerDown={() => startHoldSalvage(gear.id)}
-                                  onPointerUp={cancelHoldSalvage}
-                                  onPointerLeave={cancelHoldSalvage}
-                                  onPointerCancel={cancelHoldSalvage}
-                                  className="gothic-iron-btn gothic-iron-btn-blood relative overflow-hidden px-3.5 py-1.5 text-[11px] font-serif font-semibold select-none"
-                                >
-                                  <span
-                                    className="absolute inset-y-0 left-0 bg-[#E62E2E]/65 pointer-events-none"
-                                    style={{ width: `${Math.round(salvageProgress * 100)}%` }}
-                                  />
-                                  <span className="relative z-10 font-mono-num">
-                                    {salvageProgress > 0 ? '长按中...' : '长按分解'}
-                                  </span>
-                                </button>
-                              )}
-                            </div>
-                          </>
-                        );
-                      })()
-                    ) : (
-                      <div className="p-10 text-center text-xs text-[#b8aa96] font-serif">
-                        暂无魔器可置于铁砧。
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
+              <AnvilWorkshopPanel
+                meta={meta}
+                allGearList={allGearList}
+                selectedEntry={selectedEntry}
+                pendingReforge={pendingReforge}
+                salvageProgress={salvageProgress}
+                anvilSparkKey={anvilSparkKey}
+                onSelectGear={(gearId) => setSelectedGearId(gearId)}
+                onEquipGear={onEquipGear}
+                onUnequipSlot={onUnequipSlot}
+                onRollBaseReforge={onRollBaseReforge}
+                onApplyBaseReforge={onApplyBaseReforge}
+                onSetPendingReforge={setPendingReforge}
+                onTemperGear={onTemperGear}
+                onTriggerSpark={() => setAnvilSparkKey((k) => k + 1)}
+                onStartHoldSalvage={startHoldSalvage}
+                onCancelHoldSalvage={cancelHoldSalvage}
+              />
             ) : activeModalSection === 'achievements' ? (
               (() => {
                 const categoryMeta: Record<'all' | AchievementCategory, string> = {
@@ -1158,7 +781,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                               成就印记名录
                             </GothicHeading>
                             <div className="text-[11px] font-mono-num text-[#c7b9a5] mt-0.5">
-                              已达成 {totalUnlocked}/{ACHIEVEMENT_POOL.length}
+                              沉铁持剑者 · 已达成 {totalUnlocked}/{ACHIEVEMENT_POOL.length}
                               {unclaimedAchCount > 0 && (
                                 <span className="ml-2 text-[#fde047] font-bold">
                                   待领 {unclaimedAchCount}
@@ -1220,27 +843,27 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                               >
                                 <div className="min-w-0">
                                   <div
-                                    className={`text-xs font-serif font-bold truncate ${
+                                    className={`text-[14px] font-serif font-bold truncate ${
                                       claimed
                                         ? 'text-[#a7f3d0]'
                                         : unlocked
                                           ? 'text-[#fef3c7]'
-                                          : 'text-[#d6ccb8]'
+                                          : 'text-[#E8DEC8]'
                                     }`}
                                   >
                                     {def.title}
                                   </div>
-                                  <div className="text-[10px] font-mono-num text-[#b8aa96] mt-0.5">
+                                  <div className="text-[12px] font-mono-num text-[#E8DEC8]/90 mt-0.5">
                                     {categoryMeta[def.category]} · {cur}/{def.target}
                                   </div>
                                 </div>
                                 <span
-                                  className={`shrink-0 text-[10px] px-1.5 py-0.5 rounded-[2px] font-serif font-bold ${
+                                  className={`shrink-0 text-[12px] px-1.5 py-0.5 rounded-[2px] font-serif font-bold ${
                                     claimed
                                       ? 'bg-[#1a3324] text-[#86efac] border border-[#3d7a55]'
                                       : unlocked
                                         ? 'bg-[#6b111c] text-[#ffe4e6] border border-[#f87171]'
-                                        : 'bg-[#1f1916] text-[#9e9488] border border-[#4a3c2f]'
+                                        : 'bg-[#1f1916] text-[#E8DEC8]/85 border border-[#4a3c2f]'
                                   }`}
                                 >
                                   {claimed ? '已印' : unlocked ? '待领' : '未成'}
@@ -1254,7 +877,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     rightPage={
                       <div className="flex flex-col items-center justify-between text-center gap-4 h-full py-2">
                         <div className="space-y-1">
-                          <div className="text-[10px] font-serif tracking-[0.22em] text-[#C8A878] uppercase">
+                          <div className="text-[12px] font-serif tracking-[0.22em] text-[#C8A878] uppercase">
                             {categoryMeta[activeAch.category]} · 恶魔勋印
                           </div>
                           <GothicHeading as="h3" className="text-2xl" divider>
@@ -1269,13 +892,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                           tone={activeClaimed ? 'gold' : activeUnlocked ? 'crimson' : 'ashen'}
                         />
 
-                        <p className="text-xs sm:text-sm text-[#e7dac5] leading-relaxed max-w-xs">
+                        <p className="text-sm sm:text-base text-[#E8DEC8] leading-relaxed max-w-xs">
                           {activeAch.desc}
                         </p>
 
                         <div className="w-full max-w-xs space-y-2">
-                          <div className="flex items-center justify-between text-[11px] font-mono-num">
-                            <span className="text-[#c7b9a5]">达成进度</span>
+                          <div className="flex items-center justify-between text-[13px] font-mono-num">
+                            <span className="text-[#E8DEC8]">达成进度</span>
                             <span className="text-[#fef3c7] font-bold">
                               {activeCur} / {activeAch.target} ({activePct}%)
                             </span>
@@ -1293,8 +916,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                               }}
                             />
                           </div>
-                          <div className="pt-1 text-xs font-mono-num text-[#fbbf24]">
-                            赏赐：+{activeAch.rewardSouls} 深渊魂烬 · +{activeAch.rewardEmbers} 恶魔余烬
+                          <div className="pt-1 text-[13.5px] font-mono-num text-[#fbbf24]">
+                            赏赐：+{activeAch.rewardSouls} 恶魔余烬 · +{activeAch.rewardEmbers} 血坛余烬
                           </div>
                         </div>
 
@@ -1463,24 +1086,24 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                           </div>
                         ) : (
                           <>
-                            <div className="space-y-2 text-xs leading-relaxed">
+                            <div className="space-y-2 text-[14px] leading-relaxed">
                               <div className="p-2.5 bg-[#1b121a]/80 border border-[#6E4D8C]/55 rounded-[2px]">
-                                <div className="text-[10px] font-serif font-bold text-[#d8b4fe] mb-0.5">
+                                <div className="text-[12px] font-serif font-bold text-[#d8b4fe] mb-0.5">
                                   核心机制
                                 </div>
-                                <div className="text-[#e7dac5]">{selectedDef.mechanicDesc}</div>
+                                <div className="text-[#E8DEC8]">{selectedDef.mechanicDesc}</div>
                               </div>
                               <div className="p-2.5 bg-[#1c150f]/80 border border-[#8C6D46]/60 rounded-[2px]">
-                                <div className="text-[10px] font-serif font-bold text-[#fde68a] mb-0.5">
+                                <div className="text-[12px] font-serif font-bold text-[#fde68a] mb-0.5">
                                   克制与反制
                                 </div>
-                                <div className="text-[#e7dac5]">{selectedDef.counterTip}</div>
+                                <div className="text-[#E8DEC8]">{selectedDef.counterTip}</div>
                               </div>
                             </div>
 
                             {/* Drop Table with Icons */}
                             <div className="space-y-1.5">
-                              <div className="text-[11px] font-serif font-bold text-[#d4af6e] tracking-wider">
+                              <div className="text-[13px] font-serif font-bold text-[#d4af6e] tracking-wider">
                                 战利品掉落记载
                               </div>
                               {selectedDef.drops.map((d, i) => {
@@ -1493,7 +1116,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                                 return (
                                   <div
                                     key={i}
-                                    className="px-2.5 py-2 bg-[#16100d]/80 border border-[#5A432B]/55 rounded-[2px] flex items-center justify-between gap-2 text-[11px]"
+                                    className="px-2.5 py-2 bg-[#16100d]/80 border border-[#5A432B]/55 rounded-[2px] flex items-center justify-between gap-2 text-[13px]"
                                   >
                                     <div className="flex items-center gap-2 min-w-0">
                                       <span
@@ -1506,7 +1129,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                                         <span className="font-serif font-bold" style={{ color: d.color }}>
                                           {d.label}
                                         </span>
-                                        <span className="text-[#b8aa96] ml-1.5 text-[10px]">{d.note}</span>
+                                        <span className="text-[#E8DEC8]/90 ml-1.5 text-[12px]">{d.note}</span>
                                       </div>
                                     </div>
                                     <span className="font-mono-num text-[#fef3c7] font-semibold shrink-0">
@@ -1518,17 +1141,17 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                             </div>
 
                             {/* Cumulative Drops */}
-                            <div className="grid grid-cols-3 gap-2 text-center text-[11px] font-mono-num pt-2 border-t border-[#8C6D46]/30">
+                            <div className="grid grid-cols-3 gap-2 text-center text-[13px] font-mono-num pt-2 border-t border-[#8C6D46]/30">
                               <div className="py-1.5 bg-[#16100d]/75 border border-[#5A432B]/45 rounded-[2px]">
-                                <div className="text-[9px] text-[#b8aa96]">累计魂烬</div>
+                                <div className="text-[11.5px] text-[#E8DEC8]">累计恶魔余烬</div>
                                 <div className="text-[#fbbf24] font-bold">{rec?.dropsSoul ?? 0}</div>
                               </div>
                               <div className="py-1.5 bg-[#16100d]/75 border border-[#5A432B]/45 rounded-[2px]">
-                                <div className="text-[9px] text-[#b8aa96]">累计血珠</div>
+                                <div className="text-[11.5px] text-[#E8DEC8]">累计血珠</div>
                                 <div className="text-[#f87171] font-bold">{rec?.dropsHeal ?? 0}</div>
                               </div>
                               <div className="py-1.5 bg-[#16100d]/75 border border-[#5A432B]/45 rounded-[2px]">
-                                <div className="text-[9px] text-[#b8aa96]">累计魔器</div>
+                                <div className="text-[11.5px] text-[#E8DEC8]">累计魔器</div>
                                 <div className="text-[#60a5fa] font-bold">{rec?.dropsGear ?? 0}</div>
                               </div>
                             </div>
@@ -1581,13 +1204,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                             <Icon className="w-4 h-4 text-[#d4af6e]" />
                           </span>
                           <div>
-                            <div className="text-sm font-serif font-bold text-[#f3dfb6]">
+                            <div className="text-base font-serif font-bold text-[#f3dfb6]">
                               {item.title}{' '}
-                              <span className="text-xs text-[#c7b9a5] font-mono-num">
+                              <span className="text-[13px] text-[#E8DEC8] font-mono-num">
                                 Lv.{lv}/{item.max}
                               </span>
                             </div>
-                            <div className="text-xs text-[#b8aa96]">{item.desc}</div>
+                            <div className="text-[13.5px] text-[#E8DEC8]">{item.desc}</div>
                           </div>
                         </div>
                         <GothicButton
@@ -1598,9 +1221,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                             soundEngine.playAnvilStrike();
                             onBuyUpgrade(item.key);
                           }}
-                          className="px-4 py-1.5 text-xs font-mono-num font-semibold"
+                          className="px-4 py-1.5 text-[13px] font-mono-num font-semibold shrink-0"
                         >
-                          {maxed ? '已满级' : `锻造 (${cost} 魂烬)`}
+                          {maxed ? '已满级' : `锻造 (${cost} 恶魔余烬)`}
                         </GothicButton>
                       </div>
                     );
@@ -1652,20 +1275,20 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       {showAbyssPact && (
         <div
           data-camp-modal="true"
-          className="fixed inset-0 z-30 flex items-center justify-center bg-black/84 p-4 overflow-y-auto backdrop-blur-[2px]"
+          className="fixed inset-0 z-30 flex items-center justify-center bg-black/84 p-4 overflow-y-auto overflow-x-hidden backdrop-blur-[2px]"
         >
           <GothicPanel
-            className="w-full max-w-3xl max-h-[92vh] overflow-y-auto"
-            innerClassName="p-5 md:p-6"
+            className="w-full max-w-3xl max-h-[92vh] overflow-y-auto overflow-x-hidden"
+            innerClassName="p-5 md:p-6 min-w-0"
             accent="flame"
             cornerSize="lg"
           >
             <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-4 border-b border-[#8C6D46]/40">
-              <div>
+              <div className="min-w-0">
                 <GothicHeading as="h2" className="text-2xl flex items-center gap-2">
                   深渊契约 · 热度难度
                 </GothicHeading>
-                <p className="text-xs text-[#c7b9a5] mt-1">
+                <p className="text-[13.5px] text-[#E8DEC8] mt-1">
                   自由勾选高难度词缀，每提升 1 级深渊深度，恶魔余烬获取 +15%，并大幅抬高遗物初始基础属性保底下限。
                 </p>
               </div>

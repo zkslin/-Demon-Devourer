@@ -8,6 +8,7 @@ import {
   BESTIARY_DEFS,
   CONTRACT_CURSE_KEYS,
   CONTRACT_CURSE_POOL,
+  createStarterArmor,
   createStarterWeapon,
   DEMON_SKILL_TREE,
   DUNGEON_ROOMS,
@@ -111,7 +112,7 @@ function isValidMetaGear(item: unknown): item is LootGear {
   return (
     typeof g.id === 'string' &&
     typeof g.name === 'string' &&
-    (g.slot === 'weapon' || g.slot === 'relic') &&
+    (g.slot === 'weapon' || g.slot === 'armor' || g.slot === 'relic') &&
     typeof g.baseAtkFlat === 'number' &&
     typeof g.corruption === 'number' &&
     Array.isArray(g.affixes) &&
@@ -146,6 +147,7 @@ function createDefaultBestiaryRecord(): BestiaryRecord {
 
 export function loadMetaProgression(): MetaProgression {
   const starter = createStarterWeapon();
+  const starterArmor = createStarterArmor();
   try {
     const raw = localStorage.getItem(META_STORAGE_KEY);
     if (raw) {
@@ -157,10 +159,21 @@ export function loadMetaProgression(): MetaProgression {
         rawLoadout && isValidMetaGear(rawLoadout.weapon)
           ? normalizeGear(rawLoadout.weapon)
           : stashedStarter ?? starter;
+      const stashedStarterArmor =
+        rawStash.find((g) => g.id === starterArmor.id && g.slot === 'armor') ?? null;
+      const hasAnyArmorInStash = rawStash.some((g) => g.slot === 'armor');
+      const armor =
+        rawLoadout && isValidMetaGear(rawLoadout.armor)
+          ? normalizeGear(rawLoadout.armor)
+          : stashedStarterArmor ?? (hasAnyArmorInStash ? null : starterArmor);
       const relic1 = rawLoadout && isValidMetaGear(rawLoadout.relic1) ? normalizeGear(rawLoadout.relic1) : null;
       const rawRelic2 = rawLoadout && isValidMetaGear(rawLoadout.relic2) ? normalizeGear(rawLoadout.relic2) : null;
-      const relic2 = rawRelic2 && rawRelic2.id !== weapon.id && rawRelic2.id !== relic1?.id ? rawRelic2 : null;
+      const relic2 =
+        rawRelic2 && rawRelic2.id !== weapon.id && rawRelic2.id !== armor?.id && rawRelic2.id !== relic1?.id
+          ? rawRelic2
+          : null;
       const seenGearIds = new Set<string>([weapon.id]);
+      if (armor) seenGearIds.add(armor.id);
       if (relic1) seenGearIds.add(relic1.id);
       if (relic2) seenGearIds.add(relic2.id);
       const stash = rawStash.filter((g) => {
@@ -264,8 +277,18 @@ export function loadMetaProgression(): MetaProgression {
           keenEdge: parsed.upgrades?.keenEdge ?? 0,
           swiftStep: parsed.upgrades?.swiftStep ?? 0,
         },
-        unlockedForms: parsed.unlockedForms ?? ['human', 'wolf', 'sacred', 'demon'],
-        loadout: { weapon, relic1, relic2 },
+        unlockedForms: Array.from(
+          new Set<PowerForm>([
+            ...(parsed.unlockedForms ?? []),
+            'human',
+            'pact',
+            'demon',
+            'half_demon',
+            'sacred',
+            'wolf',
+          ])
+        ),
+        loadout: { weapon, armor, relic1, relic2 },
         stash,
         story: {
           deathCount: typeof rawStory?.deathCount === 'number' ? rawStory.deathCount : 0,
@@ -323,8 +346,8 @@ export function loadMetaProgression(): MetaProgression {
     runsAttempted: 0,
     bestFloor: 1,
     upgrades: { vitality: 0, keenEdge: 0, swiftStep: 0 },
-    unlockedForms: ['human', 'wolf', 'sacred', 'demon'],
-    loadout: { weapon: starter, relic1: null, relic2: null },
+    unlockedForms: ['human', 'pact', 'demon', 'half_demon', 'sacred', 'wolf'],
+    loadout: { weapon: starter, armor: starterArmor, relic1: null, relic2: null },
     stash: [],
     story: {
       deathCount: 0,
@@ -506,6 +529,11 @@ export class GameEngine {
       (this.getAltarLevel('BST_B5') > 0 ? 30 : 0);
     let initMaxHp = 120 + bonusHp;
     const equippedItems = this.getLoadoutItems();
+    for (const g of equippedItems) {
+      if (g.baseStatType === 'hp_add' && typeof g.baseRoll === 'number') {
+        initMaxHp += Math.round(g.baseRoll);
+      }
+    }
     if (equippedItems.some((g) => g.affixes.some((a) => a.key === 'thorn_heavy_plate'))) {
       initMaxHp += 20;
     }
@@ -875,7 +903,7 @@ export class GameEngine {
       return;
     }
     if (!this.canSwitchWeaponNow()) {
-      this.addFloatingText(this.player.x, this.player.y - 26, '战斗中无法切换武器', '#fbbf24', 10);
+      this.addFloatingText(this.player.x, this.player.y - 30, '战斗中无法切换武器，请先清空当前房间', '#fbbf24', 10, true);
       return;
     }
     if (this.player.weapon === weapon) return;
@@ -1032,15 +1060,17 @@ export class GameEngine {
       s1.attackCooldown = 1.6;
       s2.attackCooldown = 2.1;
     } else if (index === 1) {
-      // Room 2/5: 2 melee, 1 ranged
+      // Room 2/5: smoothed curve -> 2 melee rushers + 1 ranged archer (iron_shield moved to Room 3+)
       this.roomGraceTimer = 0.6;
-      this.spawnEnemy('skeleton', 225, 146, false);
-      this.spawnEnemy('iron_shield', 405, 138, false);
+      const r1 = this.spawnEnemy('skeleton', 225, 146, false);
+      const r2 = this.spawnEnemy('skeleton', 405, 138, false);
+      r1.attackCooldown = 1.0;
+      r2.attackCooldown = 1.3;
       this.spawnEnemy('archer', 320, 96, false);
     } else if (index === 2) {
-      // Room 3/5: 3 melee, 1 ranged
+      // Room 3/5: introduce high-defense iron_shield here
       this.roomGraceTimer = 0.5;
-      this.spawnEnemy('skeleton', 210, 152, false);
+      this.spawnEnemy('iron_shield', 210, 148, false);
       this.spawnEnemy('butcher', 325, 128, false);
       this.spawnEnemy('bomber_bug', 445, 150, false);
       this.spawnEnemy('archer', 320, 96, false);
@@ -1609,6 +1639,7 @@ export class GameEngine {
   private getLoadoutItems(): LootGear[] {
     const out: LootGear[] = [];
     if (this.meta.loadout.weapon) out.push(this.meta.loadout.weapon);
+    if (this.meta.loadout.armor) out.push(this.meta.loadout.armor);
     if (this.meta.loadout.relic1) out.push(this.meta.loadout.relic1);
     if (this.meta.loadout.relic2) out.push(this.meta.loadout.relic2);
     return out;
@@ -1683,6 +1714,8 @@ export class GameEngine {
     let targetSlot: LoadoutSlot;
     if (item.slot === 'weapon') {
       targetSlot = 'weapon';
+    } else if (item.slot === 'armor') {
+      targetSlot = 'armor';
     } else if (preferredSlot === 'relic1' || preferredSlot === 'relic2') {
       targetSlot = preferredSlot;
     } else {
@@ -1725,7 +1758,7 @@ export class GameEngine {
     gear: LootGear;
     update: (next: LootGear) => void;
   } | null {
-    for (const slot of ['weapon', 'relic1', 'relic2'] as LoadoutSlot[]) {
+    for (const slot of ['weapon', 'armor', 'relic1', 'relic2'] as LoadoutSlot[]) {
       const g = this.meta.loadout[slot];
       if (g && g.id === gearId) {
         return {
@@ -2454,7 +2487,7 @@ export class GameEngine {
     this.player.soulsEarned += bonusSouls;
     saveMetaProgression(this.meta);
     this.spawnBurst(LOGICAL_WIDTH / 2 + 76, 152, '#f43f5e', 20, 118);
-    this.addFloatingText(this.player.x, this.player.y - 26, `腐蚀 +25 · 魂晶 +${bonusSouls}`, '#fb7185', 11, true);
+    this.addFloatingText(this.player.x, this.player.y - 26, `腐蚀 +25 · 恶魔余烬 +${bonusSouls}`, '#fb7185', 11, true);
     soundEngine.playLootDrop('cursed');
     this.openDraftModal();
   }
@@ -4126,8 +4159,8 @@ export class GameEngine {
       enemy.stateTimer = enemy.isBoss ? 1.15 : 0.75;
       enemy.activeTelegraph = null;
       didBreak = true;
-      const ox = (Math.random() - 0.5) * 20;
-      this.addFloatingText(enemy.x + ox, enemy.y - enemy.radius - 26, '破防失衡!', '#fde047', 13, true);
+      // Place stagger-break callout above and left of entity so it never stacks onto diagonal crit numbers
+      this.addFloatingText(enemy.x - 30, enemy.y - enemy.radius - 34, '破防失衡！', '#fde047', 12.5, true);
       if (
         this.getActiveSynergies().some((s) => s.id === 'syn_dual_edge') ||
         this.hasMechanism('stagger_soul_spark')
@@ -5595,7 +5628,7 @@ export class GameEngine {
       p.vx = 0;
       p.vy = 0;
       this.deathReason = inPactRecovery
-        ? `死于「${sourceLabel}」（恶魔沉刃恢复硬直期间未能及时抽身）`
+        ? `死于「${sourceLabel}」（恶魔渊铁重剑恢复硬直期间未能及时抽身）`
         : `死于「${sourceLabel}」`;
       const hasDangerousCurse =
         p.demonAvatarActive ||
@@ -5722,6 +5755,10 @@ export class GameEngine {
 
     if (!this.roomCleared && !alive) {
       this.roomCleared = true;
+      // Fixed room-clear sustain: restore 15% max HP on every cleared combat room
+      const clearHeal = Math.max(1, Math.round(this.player.maxHp * 0.15));
+      this.healPlayer(clearHeal);
+      this.addFloatingText(this.player.x, this.player.y - 34, `+${clearHeal} 生命恢复`, '#4ADE80', 12.5, true);
       if (this.getAltarLevel('DIV_A5') > 0) {
         const halfHp = Math.ceil(this.player.maxHp * 0.5);
         if (this.player.hp < halfHp) {
@@ -5902,14 +5939,15 @@ export class GameEngine {
     if (overlapCount > 0) {
       offsetX = (overlapCount % 2 === 0 ? 1 : -1) * Math.min(24, 9 * overlapCount);
     }
-    const side = Math.cos(hitAngle) >= 0 ? 1 : -1;
-    const vx = side * (16 + Math.random() * 20) + (Math.random() - 0.5) * 12;
-    const angle = side * (0.065 + Math.random() * 0.055);
+    // Launch oversized melee crit numbers diagonally upward-right so they clear left-side 破防失衡！ callouts
+    const side = Math.cos(hitAngle) >= 0 ? 1 : 0.85;
+    const vx = 36 + side * (10 + Math.random() * 14);
+    const angle = 0.08 + Math.random() * 0.05;
     this.floatingTexts.push({
-      x: x + offsetX + (Math.random() - 0.5) * 8,
-      y: y + offsetY,
+      x: x + offsetX + 14 + Math.random() * 6,
+      y: y + offsetY - 8,
       vx,
-      vy: -88 - Math.random() * 16,
+      vy: -98 - Math.random() * 16,
       gravity: 158,
       angle,
       text,

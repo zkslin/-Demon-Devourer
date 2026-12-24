@@ -38,9 +38,12 @@ export const WOLF_INSTINCT_MAX = 4;
 export const WOLF_INSTINCT_WINDOW = 1.2; // 1.20s baseline
 export const SACRED_JUDGMENT_WINDOW = 2.6;
 
+export const SELECTABLE_FORMS: PowerForm[] = ['pact', 'demon', 'half_demon', 'sacred', 'wolf'];
+
 export const FORM_META: Record<
   PowerForm,
   {
+    code: string;
     name: string;
     english: string;
     tagline: string;
@@ -51,43 +54,67 @@ export const FORM_META: Record<
   }
 > = {
   human: {
+    code: 'P00',
     name: '沉铁持剑者',
-    english: 'Ironclad Swordsman',
+    english: 'Ironweight Swordbearer',
     tagline: '纯武器路线 · 均衡稳重',
     accentColor: '#94a3b8',
     ruleTitle: '沉铁三段斩',
     ruleSummary: '保留稳健的攻防节奏与均衡恢复时间，无超自然约束，靠纯粹读招与走位制胜。',
     tradeoff: '无额外形态爆发规则，需依靠武器基本功与构筑强化破局。',
   },
-  wolf: {
-    name: '兽王传承 · 狼王',
-    english: 'Beast Legacy · Wolf King',
-    tagline: '完全兽化 · 双爪撕裂 · 狩猎本能',
-    accentColor: '#f59e0b',
-    ruleTitle: '独立双爪与狩猎本能',
+  pact: {
+    code: 'P01',
+    name: 'P01 契印侵蚀',
+    english: 'Covenant Erosion',
+    tagline: '猩红契印 · 轻度魔化 · 疾速斩击',
+    accentColor: '#fb7185',
+    ruleTitle: '猩红契印 · 蚀锋',
+    ruleSummary: '胸前燃起轻度魔化猩红契印，连击节奏更紧凑，命中敌方时附加微弱腐蚀爆裂与额外充能。',
+    tradeoff: '轻度魔化会略微加快腐蚀值攀升，需留意自身走位与血线。',
+  },
+  demon: {
+    code: 'P02',
+    name: 'P02 魔刃觉醒',
+    english: 'Demonblade Awakening',
+    tagline: '魔化尖刺甲胄 · 猩红魔剑 · 破限范围',
+    accentColor: '#ef4444',
+    ruleTitle: '渊铁重剑 A1 · 破限斩击',
     ruleSummary:
-      '化身灰黑巨狼，以 L1 裂爪、L2 逆爪、L3 双爪裂杀作战。连续命中或侧背猎位可叠满 4 层本能，触发「强化撕裂」大范围斩杀。',
-    tradeoff: '本能仅维持 1.20 秒，需精准追猎与侧向走位保持攻势，切忌盲目原地连点。',
+      '披挂魔化尖刺甲胄并唤醒猩红魔剑，L3 斩击与重击范围大幅扩张（52px -> 74px），附带深渊震荡波与极高削韧。',
+    tradeoff: '完整恢复时间延长（0.26s -> 0.40s），每次重挥后存在短暂「偿还硬直」，失位将面临敌方反打。',
+  },
+  half_demon: {
+    code: 'P03',
+    name: 'P03 深渊半魔',
+    english: 'Abyssal Half-Demon',
+    tagline: '恶魔双角 · 深渊双翼 · 重度魔化',
+    accentColor: '#c084fc',
+    ruleTitle: '半魔翼斩 · 沸血',
+    ruleSummary: '展开深渊双翼与恶魔双角，进入重度魔化战斗姿态：位移迅猛、挥击附带广域暗红裂波与强力汲血潜力。',
+    tradeoff: '重度魔化使受击风险上升，硬直与收招期间切忌贪刀。',
   },
   sacred: {
-    name: '神圣誓约 · 审判骑士',
-    english: 'Sacred Oath · Judgment',
-    tagline: '守序条件 · 闪避履约 · 审判反击',
+    code: 'P04',
+    name: 'P04 神圣誓约',
+    english: 'Sacred Oath',
+    tagline: '白金圣甲 · 神圣光环 · 黄金圣剑',
     accentColor: '#eab308',
     ruleTitle: '守序之誓 / 审判之刃',
     ruleSummary:
-      '在敌人攻击预警或挥击瞬间成功闪避（履行誓言），立即开启「审判窗口」：下一次近战将替换为远距离「审判突刺」，造成高额破防与圣光震荡。',
+      '披挂白金圣甲、头顶神圣光环、手持黄金圣剑。闪避敌招履行誓言后开启「审判窗口」，下一次近战化为远距「审判突刺」。',
     tradeoff: '未履行誓言前攻击节奏保守，错过 2.6 秒审判窗口则机会消散。',
   },
-  demon: {
-    name: '恶魔契约 · 沉刃',
-    english: 'Demon Pact · Abyssal Blade',
-    tagline: '深渊借力 · 破限范围 · 偿还代价',
-    accentColor: '#ef4444',
-    ruleTitle: '沉刃 A1 · 破限斩击',
+  wolf: {
+    code: 'P05',
+    name: 'P05 兽王传承',
+    english: 'Beast King Legacy',
+    tagline: '狼兽皮毛 · 兽纹甲胄 · 翡翠符文',
+    accentColor: '#34d399',
+    ruleTitle: '独立双爪与狩猎本能',
     ruleSummary:
-      'L3 斩击与重击范围大幅扩张（52px -> 74px），附带深渊震荡波与极高削韧，轻松压制多目标。',
-    tradeoff: '完整恢复时间延长（0.26s -> 0.40s），每次重挥后存在短暂「偿还硬直」，失位将面临敌方反打。',
+      '身披狼兽皮毛与翡翠符文兽纹甲胄，以 L1 裂爪、L2 逆爪、L3 双爪裂杀作战。连续命中或侧背猎位叠满 4 层触发「强化撕裂」。',
+    tradeoff: '本能仅维持 1.20 秒，需精准追猎与侧向走位保持攻势，切忌盲目原地连点。',
   },
 };
 
@@ -392,6 +419,154 @@ export const FORM_ATTACKS: Record<PowerForm, Record<'L1' | 'L2' | 'L3' | 'HEAVY'
       knockback: 120,
     },
   },
+  pact: {
+    L1: {
+      step: 'L1',
+      name: 'L1 · 契印斜斩',
+      windup: 0.04,
+      active: 0.085,
+      recovery: 0.11,
+      radius: 49,
+      arcDeg: 112,
+      damage: 13,
+      lungeSpeed: 195,
+      hitstop: 0.04,
+      shake: 4,
+      knockback: 86,
+    },
+    L2: {
+      step: 'L2',
+      name: 'L2 · 侵蚀回锋',
+      windup: 0.042,
+      active: 0.09,
+      recovery: 0.13,
+      radius: 52,
+      arcDeg: 128,
+      damage: 15,
+      lungeSpeed: 210,
+      hitstop: 0.042,
+      shake: 4.5,
+      knockback: 98,
+    },
+    L3: {
+      step: 'L3',
+      name: 'L3 · 猩红契印斩',
+      windup: 0.09,
+      active: 0.11,
+      recovery: 0.21,
+      radius: 60,
+      arcDeg: 145,
+      damage: 36,
+      lungeSpeed: 245,
+      hitstop: 0.072,
+      shake: 9,
+      knockback: 162,
+      isHeavy: true,
+    },
+    HEAVY: {
+      step: 'HEAVY',
+      name: '重击 · 蚀血重劈',
+      windup: 0.2,
+      active: 0.12,
+      recovery: 0.26,
+      radius: 66,
+      arcDeg: 160,
+      damage: 46,
+      lungeSpeed: 180,
+      hitstop: 0.075,
+      shake: 7.5,
+      knockback: 190,
+      isHeavy: true,
+    },
+    SKILL_E: {
+      step: 'SKILL_E',
+      name: '契印瞬斩',
+      windup: 0.055,
+      active: 0.12,
+      recovery: 0.17,
+      radius: 58,
+      arcDeg: 118,
+      damage: 32,
+      lungeSpeed: 405,
+      hitstop: 0.05,
+      shake: 5,
+      knockback: 128,
+    },
+  },
+  half_demon: {
+    L1: {
+      step: 'L1',
+      name: 'L1 · 翼掠魔斩',
+      windup: 0.042,
+      active: 0.09,
+      recovery: 0.13,
+      radius: 54,
+      arcDeg: 124,
+      damage: 15,
+      lungeSpeed: 210,
+      hitstop: 0.042,
+      shake: 4.5,
+      knockback: 100,
+    },
+    L2: {
+      step: 'L2',
+      name: 'L2 · 深渊横裂',
+      windup: 0.046,
+      active: 0.1,
+      recovery: 0.14,
+      radius: 60,
+      arcDeg: 142,
+      damage: 18,
+      lungeSpeed: 225,
+      hitstop: 0.045,
+      shake: 5,
+      knockback: 118,
+    },
+    L3: {
+      step: 'L3',
+      name: 'L3 · 半魔降临斩',
+      windup: 0.095,
+      active: 0.12,
+      recovery: 0.28,
+      radius: 72,
+      arcDeg: 170,
+      damage: 42,
+      lungeSpeed: 260,
+      hitstop: 0.075,
+      shake: 10,
+      knockback: 195,
+      isHeavy: true,
+    },
+    HEAVY: {
+      step: 'HEAVY',
+      name: '深渊翼爆斩',
+      windup: 0.22,
+      active: 0.14,
+      recovery: 0.34,
+      radius: 78,
+      arcDeg: 195,
+      damage: 52,
+      lungeSpeed: 195,
+      hitstop: 0.082,
+      shake: 9,
+      knockback: 215,
+      isHeavy: true,
+    },
+    SKILL_E: {
+      step: 'SKILL_E',
+      name: '暗翼折冲',
+      windup: 0.055,
+      active: 0.12,
+      recovery: 0.19,
+      radius: 64,
+      arcDeg: 138,
+      damage: 36,
+      lungeSpeed: 425,
+      hitstop: 0.055,
+      shake: 5.5,
+      knockback: 142,
+    },
+  },
   wolf: {
     L1: {
       step: 'L1',
@@ -571,7 +746,7 @@ export const FORM_ATTACKS: Record<PowerForm, Record<'L1' | 'L2' | 'L3' | 'HEAVY'
     },
     L3: {
       step: 'L3',
-      name: 'L3 · 沉刃破限斩',
+      name: 'L3 · 渊铁重剑破限斩',
       windup: 0.1,
       active: 0.13,
       recovery: 0.38,
@@ -749,7 +924,7 @@ export const UPGRADE_POOL: UpgradeDef[] = [
     rarity: 'epic',
     compatibleForms: ['demon', 'human'],
     tags: ['blood', 'curse'],
-    summary: '沉刃 L3 与重击伤害提高 30%（恶魔乘区），且命中时释放深渊血斩波。',
+    summary: '渊铁重剑 L3 与重击伤害提高 30%（恶魔乘区），且命中时释放深渊血斩波。',
     tradeoff: '每次重击消耗 4 HP（生命低于 16 时不扣除）。',
     condition: '遗物 · 恶魔契约相性极佳',
   },
@@ -792,7 +967,7 @@ export const UPGRADE_POOL: UpgradeDef[] = [
     compatibleForms: 'all',
     tags: ['curse', 'crit'],
     summary: '恶魔增伤 +22%，暴击倍率 +0.40（独立乘区爆发）。',
-    tradeoff: '生命上限降低 15%，并承受 +25 污染值。',
+    tradeoff: '生命上限降低 15%，并承受 +25 腐蚀值。',
     condition: '双刃契约 · 高爆发风险',
     curseCost: 25,
   },
@@ -804,7 +979,7 @@ export const UPGRADE_POOL: UpgradeDef[] = [
     compatibleForms: 'all',
     tags: ['curse', 'blood'],
     summary: '所有攻击前摇与后摇缩短 18%，且每次击杀回复 4 HP。',
-    tradeoff: '受到的所有伤害提高 18%，并承受 +20 污染值。',
+    tradeoff: '受到的所有伤害提高 18%，并承受 +20 腐蚀值。',
     condition: '双刃契约 · 嗜血快攻',
     curseCost: 20,
   },
@@ -815,8 +990,8 @@ export const UPGRADE_POOL: UpgradeDef[] = [
     rarity: 'cursed',
     compatibleForms: 'all',
     tags: ['curse'],
-    summary: '魂烬获取提高 60%，未鉴定魔器爆率翻倍且更易出现紫/暗金品阶。',
-    tradeoff: '敌人对你造成的伤害提高 12%，并承受 +25 污染值。',
+    summary: '恶魔余烬获取提高 60%，未鉴定魔器爆率翻倍且更易出现紫/暗金品阶。',
+    tradeoff: '敌人对你造成的伤害提高 12%，并承受 +25 腐蚀值。',
     condition: '双刃契约 · 刷宝狂潮',
     curseCost: 25,
   },
@@ -828,7 +1003,7 @@ export const UPGRADE_POOL: UpgradeDef[] = [
     compatibleForms: 'all',
     tags: ['curse', 'shadow', 'dodge'],
     summary: '闪避或切换形态时释放暗影刃波（20 点范围伤害并施加暗影侵蚀）。',
-    tradeoff: '闪避冷却延长 0.10 秒，并承受 +30 污染值。',
+    tradeoff: '闪避冷却延长 0.10 秒，并承受 +30 腐蚀值。',
     condition: '双刃契约 · 切换与闪避联动',
     curseCost: 30,
   },
@@ -977,7 +1152,7 @@ export const UPGRADE_POOL: UpgradeDef[] = [
     tier: 1,
     compatibleForms: 'all',
     tags: ['curse'],
-    summary: '装备掉落率 +50%，魂烬获取 +40%。',
+    summary: '装备掉落率 +50%，恶魔余烬获取 +40%。',
     tradeoff: '重铸/净化费用翻倍，且营火安全屋无法回血。',
     condition: '一阶双刃契约 (Tier1)',
     curseCost: 18,
@@ -1224,11 +1399,13 @@ export const RARITY_META: Record<
 
 export const GEAR_SLOT_LABELS: Record<GearSlot, string> = {
   weapon: '主武器',
-  relic: '恶魔遗器',
+  armor: '重甲',
+  relic: '魔器',
 };
 
 const GEAR_BASES: Record<GearSlot, string[]> = {
   weapon: ['断钢大剑', '猩红战刃', '曜铁斩刀', '噬魂阔剑'],
+  armor: ['沉铁胸甲', '荆棘重铠', '曜铁板甲', '深渊战甲'],
   relic: ['碎裂王戒', '兽骨符石', '深渊刻玺', '圣裁挂坠', '苍白魔眼', '灰烬圣杯'],
 };
 
@@ -1275,7 +1452,7 @@ export const MECHANISM_AFFIX_POOL: Record<GearMechanismKey, GearAffix> = {
     key: 'stagger_soul_spark',
     label: '碎魂余辉',
     tags: ['stagger'],
-    summary: '每次打断敌方架势破防时，额外迸出 1 枚魂烬晶核。',
+    summary: '每次打断敌方架势破防时，额外迸出 1 枚恶魔余烬晶核。',
   },
   switch_iron_pulse: {
     key: 'switch_iron_pulse',
@@ -1331,7 +1508,7 @@ export const TEMPER_COSTS: Record<number, { embers: number; souls: number }> = {
 };
 
 function getBaseRangeForGear(slot: GearSlot, rarity: GearRarity): {
-  type: 'atk_add' | 'crit_rate_add';
+  type: 'atk_add' | 'crit_rate_add' | 'hp_add';
   min: number;
   max: number;
 } {
@@ -1343,6 +1520,15 @@ function getBaseRangeForGear(slot: GearSlot, rarity: GearRarity): {
       cursed: { min: 6.0, max: 13.0 },
     };
     return { type: 'atk_add', ...map[rarity] };
+  }
+  if (slot === 'armor') {
+    const map: Record<GearRarity, { min: number; max: number }> = {
+      common: { min: 10, max: 22 },
+      rare: { min: 14, max: 28 },
+      epic: { min: 18, max: 36 },
+      cursed: { min: 24, max: 46 },
+    };
+    return { type: 'hp_add', ...map[rarity] };
   }
   const map: Record<GearRarity, { min: number; max: number }> = {
     common: { min: 2.5, max: 6.0 },
@@ -1382,8 +1568,9 @@ export function normalizeGear(gear: LootGear): LootGear {
 }
 
 export function getEffectiveBaseRollBounds(gear: LootGear): {
-  type: 'atk_add' | 'crit_rate_add';
+  type: 'atk_add' | 'crit_rate_add' | 'hp_add';
   label: string;
+  unit: '%' | ' HP';
   min: number;
   max: number;
   current: number;
@@ -1391,13 +1578,16 @@ export function getEffectiveBaseRollBounds(gear: LootGear): {
 } {
   const n = normalizeGear(gear);
   const enhanceLevel = n.enhanceLevel ?? 0;
-  const min = n.baseRollMin ?? 3.0;
-  const max = roundOneDecimal((n.baseRollMax ?? 7.0) * (1 + 0.2 * enhanceLevel));
+  const min = n.baseRollMin ?? (n.slot === 'armor' ? 10 : 3.0);
+  const max = roundOneDecimal((n.baseRollMax ?? (n.slot === 'armor' ? 22 : 7.0)) * (1 + 0.2 * enhanceLevel));
   const current = Math.max(min, Math.min(max, n.baseRoll ?? min));
-  const type = n.baseStatType ?? (n.slot === 'weapon' ? 'atk_add' : 'crit_rate_add');
+  const type =
+    n.baseStatType ??
+    (n.slot === 'weapon' ? 'atk_add' : n.slot === 'armor' ? 'hp_add' : 'crit_rate_add');
   return {
     type,
-    label: type === 'atk_add' ? '基础攻击' : '暴击率',
+    label: type === 'atk_add' ? '基础攻击' : type === 'hp_add' ? '最大生命' : '暴击率',
+    unit: type === 'hp_add' ? ' HP' : '%',
     min,
     max,
     current,
@@ -1441,6 +1631,28 @@ export function createStarterWeapon(): LootGear {
   });
 }
 
+export function createStarterArmor(): LootGear {
+  const affix = MECHANISM_AFFIX_POOL.thorn_heavy_plate;
+  return normalizeGear({
+    id: 'starter_iron_plate',
+    name: '旧铸·沉铁胸甲',
+    slot: 'armor',
+    rarity: 'common',
+    baseAtkFlat: 0,
+    corruption: 0,
+    tags: [...affix.tags],
+    affixes: [affix],
+    salvageValue: 12,
+    baseStatType: 'hp_add',
+    baseRollMin: 10,
+    baseRollMax: 22,
+    baseRoll: 15,
+    enhanceLevel: 0,
+    reforgeCount: 0,
+    investedEmbers: 0,
+  });
+}
+
 export function generateLootGear(
   floor: number,
   curseTier: number,
@@ -1448,7 +1660,8 @@ export function generateLootGear(
   guaranteeRare = false,
   abyssDepth = 0
 ): LootGear {
-  const slot: GearSlot = Math.random() < 0.4 ? 'weapon' : 'relic';
+  const slotRoll = Math.random();
+  const slot: GearSlot = slotRoll < 0.36 ? 'weapon' : slotRoll < 0.6 ? 'armor' : 'relic';
 
   const roll = Math.random();
   const rareBonus = curseTier * 0.06 + (floor - 1) * 0.08 + (hasGreed ? 0.14 : 0) + abyssDepth * 0.025;
@@ -1509,7 +1722,7 @@ export function evaluateSynergies(upgrades: string[], curseCount: number): Syner
       id: 'syn_dual_edge',
       name: '双刃共鸣',
       color: '#f43f5e',
-      summary: '暴击伤害 +20%，破防额外掉落魂烬',
+      summary: '暴击伤害 +20%，破防额外掉落恶魔余烬',
     });
   }
   if (upgrades.includes('elem_blood') && upgrades.includes('elem_fire')) {
@@ -1570,7 +1783,7 @@ export const CONTRACT_CURSE_POOL: Record<ContractCurseKey, Omit<ActiveContractCu
   greed_pact: {
     key: 'greed_pact',
     name: '贪婪契约',
-    bonusLabel: '暴击率 +25%，魂烬掉落翻倍',
+    bonusLabel: '暴击率 +25%，恶魔余烬掉落翻倍',
     penaltyLabel: '受到的伤害 +30%',
   },
   blood_pact: {
@@ -1760,7 +1973,7 @@ export const ACHIEVEMENT_POOL: AchievementDef[] = [
   {
     id: 'ach_demon_ult_3',
     title: '魔魂觉醒',
-    desc: '释放「魔魂解放」恶魔变身 3 次',
+    desc: '沉铁持剑者释放「魔魂解放」恶魔变身 3 次',
     category: 'build',
     target: 3,
     rewardSouls: 50,
@@ -1856,7 +2069,7 @@ export const BESTIARY_DEFS: BestiaryEntryDef[] = [
     counterTip: '利用短匕或双爪连段压制硬直，看到黄光预警后侧闪反击。',
     accentColor: '#cbd5e1',
     drops: [
-      { label: '深渊魂烬', chance: '100%（1颗）', color: '#fbbf24', note: '基础 6 魂，随腐蚀与贪婪倍率提升' },
+      { label: '恶魔余烬', chance: '100%（1颗）', color: '#fbbf24', note: '基础 6 魂，随腐蚀与贪婪倍率提升' },
       { label: '生命血珠', chance: '18%（受伤时）', color: '#f87171', note: '回复 12 HP' },
       { label: '未鉴定魔器', chance: '16% + 腐蚀加成', color: '#60a5fa', note: '可收入收纳箱带回营地鉴定' },
     ],
@@ -1873,7 +2086,7 @@ export const BESTIARY_DEFS: BestiaryEntryDef[] = [
     counterTip: '利用石柱遮挡箭矢，或在锁瞄后横移闪避近身斩杀。',
     accentColor: '#fb923c',
     drops: [
-      { label: '深渊魂烬', chance: '100%（1颗）', color: '#fbbf24', note: '基础 6 魂，随腐蚀倍率提升' },
+      { label: '恶魔余烬', chance: '100%（1颗）', color: '#fbbf24', note: '基础 6 魂，随腐蚀倍率提升' },
       { label: '生命血珠', chance: '18%（受伤时）', color: '#f87171', note: '回复 12 HP' },
       { label: '未鉴定魔器', chance: '16% + 腐蚀加成', color: '#60a5fa', note: '受贪婪烙印/贪婪之眼翻倍加成' },
     ],
@@ -1890,7 +2103,7 @@ export const BESTIARY_DEFS: BestiaryEntryDef[] = [
     counterTip: '高韧性不易打断，等其重击落地进入恢复窗口再集中爆发破防。',
     accentColor: '#f87171',
     drops: [
-      { label: '深渊魂烬', chance: '100%（精英2颗）', color: '#fbbf24', note: '精英基础 14 魂，普通 6 魂' },
+      { label: '恶魔余烬', chance: '100%（精英2颗）', color: '#fbbf24', note: '精英基础 14 魂，普通 6 魂' },
       { label: '生命血珠', chance: '45%（精英受伤）', color: '#f87171', note: '回复 12 HP' },
       { label: '未鉴定魔器', chance: '精英 100% 稀有以上', color: '#c084fc', note: '高概率产出精良/史诗/魔器' },
     ],
@@ -1907,7 +2120,7 @@ export const BESTIARY_DEFS: BestiaryEntryDef[] = [
     counterTip: '切忌站桩输出，听到吟唱音效立刻闪避出紫圈并突进切后排。',
     accentColor: '#c084fc',
     drops: [
-      { label: '深渊魂烬', chance: '100%（1颗）', color: '#fbbf24', note: '基础 6 魂，随腐蚀倍率提升' },
+      { label: '恶魔余烬', chance: '100%（1颗）', color: '#fbbf24', note: '基础 6 魂，随腐蚀倍率提升' },
       { label: '生命血珠', chance: '18%（受伤时）', color: '#f87171', note: '回复 12 HP' },
       { label: '未鉴定魔器', chance: '16% + 腐蚀加成', color: '#60a5fa', note: '恶魔献祭下必出稀有以上' },
     ],
@@ -1924,7 +2137,7 @@ export const BESTIARY_DEFS: BestiaryEntryDef[] = [
     counterTip: '引诱它靠近黑铁盾卫或精英怪，在红圈闪满瞬间无敌闪避，借自爆清场。',
     accentColor: '#f97316',
     drops: [
-      { label: '深渊魂烬', chance: '100%（击杀时）', color: '#fbbf24', note: '若主动击杀可掉落魂烬' },
+      { label: '恶魔余烬', chance: '100%（击杀时）', color: '#fbbf24', note: '若主动击杀可掉落恶魔余烬' },
       { label: '友军自爆收益', chance: '48 群体火焰伤害', color: '#fb923c', note: '引爆其他怪物可达成「借刀杀人」成就' },
       { label: '未鉴定魔器', chance: '16% + 腐蚀加成', color: '#60a5fa', note: '主动斩杀可正常掉落魔器' },
     ],
@@ -1933,7 +2146,7 @@ export const BESTIARY_DEFS: BestiaryEntryDef[] = [
     kind: 'iron_shield',
     name: '黑铁盾卫',
     tier: 'elite',
-    floorLabel: '第 2 房起 · 精英防线',
+    floorLabel: '第 3 房起 · 精英防线',
     hpLabel: '约 120 ~ 180',
     speedLabel: '缓慢 · 重盾推进',
     traitTitle: '定向塔盾格挡',
@@ -1941,7 +2154,7 @@ export const BESTIARY_DEFS: BestiaryEntryDef[] = [
     counterTip: '观察其背部金色弱点带，趁盾击冲锋闪穿身后触发 150% 背刺必暴！',
     accentColor: '#94a3b8',
     drops: [
-      { label: '深渊魂烬', chance: '100%（精英2颗）', color: '#fbbf24', note: '精英基础 14 魂，普通 6 魂' },
+      { label: '恶魔余烬', chance: '100%（精英2颗）', color: '#fbbf24', note: '精英基础 14 魂，普通 6 魂' },
       { label: '生命血珠', chance: '45%（精英受伤）', color: '#f87171', note: '回复 12 HP' },
       { label: '未鉴定魔器', chance: '精英 100% 稀有以上', color: '#c084fc', note: '第二层精英房稳定产出高品质魔器' },
     ],
@@ -1958,7 +2171,7 @@ export const BESTIARY_DEFS: BestiaryEntryDef[] = [
     counterTip: '躲开锁链赚取硬直；二阶段遭遇「魔魂吞噬」时立即开启「魔魂解放」可直接对波击碎施法并造成 60 点重创与 2.5 秒眩晕！',
     accentColor: '#eab308',
     drops: [
-      { label: '深渊魂烬', chance: '100%（4颗）', color: '#fbbf24', note: '基础 35 魂，受贪婪契约翻倍' },
+      { label: '恶魔余烬', chance: '100%（4颗）', color: '#fbbf24', note: '基础 35 魂，受贪婪契约翻倍' },
       { label: '未鉴定魔器', chance: '100% 必掉（稀有+）', color: '#f59e0b', note: '高概率开出史诗与暗金魔器' },
       { label: '剧情徽记', chance: '首杀永久解锁', color: '#fde047', note: '解锁铁匠莫尔「队长的徽记」专属对话' },
     ],
@@ -1975,7 +2188,7 @@ export const BESTIARY_DEFS: BestiaryEntryDef[] = [
     counterTip: '扑击撞墙会触发「撞墙硬直」，把狼王引向石柱或墙壁即可安全输出并收割通关！',
     accentColor: '#ef4444',
     drops: [
-      { label: '深渊魂烬', chance: '100%（4颗）+ 通关50', color: '#fbbf24', note: '通关额外奖励 50 深渊魂烬' },
+      { label: '恶魔余烬', chance: '100%（4颗）+ 通关50', color: '#fbbf24', note: '通关额外奖励 50 恶魔余烬' },
       { label: '未鉴定魔器', chance: '100% 必掉（稀有+）', color: '#f59e0b', note: '通关后收纳箱全数安全带回营地' },
       { label: '通关荣耀', chance: '首次通关成就', color: '#fb7185', note: '解锁「群狼之末」成就及大量余烬' },
     ],
@@ -2200,8 +2413,8 @@ export const DEMON_SKILL_TREE: Array<{
     requires: 'SHD_T2',
     baseCost: 40,
     costStep: 25,
-    desc: '敏锐感知遗落余烬，每级恶魔余烬与深渊魂烬获取 +15%。',
-    effectShort: '余烬/魂烬 +15%/级',
+    desc: '敏锐感知遗落余烬，每级恶魔余烬获取 +15%。',
+    effectShort: '恶魔余烬 +15%/级',
     accent: '#9D4EDD',
   },
   {

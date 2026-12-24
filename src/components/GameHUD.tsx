@@ -65,6 +65,24 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   const cursePct = Math.max(0, Math.min(100, hud.curse));
   const curseHigh = hud.curse >= 71;
   const curseMid = hud.curse >= 31 && hud.curse < 71;
+  const [weaponLockToast, setWeaponLockToast] = useState(false);
+  const lockTimerRef = useRef<number | null>(null);
+
+  const triggerWeaponLockToast = () => {
+    setWeaponLockToast(true);
+    if (lockTimerRef.current !== null) window.clearTimeout(lockTimerRef.current);
+    lockTimerRef.current = window.setTimeout(() => setWeaponLockToast(false), 2200);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (lockTimerRef.current !== null) window.clearTimeout(lockTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (hud.canSwitchWeapon) setWeaponLockToast(false);
+  }, [hud.canSwitchWeapon]);
 
   return (
     <div className="absolute inset-0 z-10 pointer-events-none flex flex-col justify-between p-4 md:p-5">
@@ -190,15 +208,29 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
               {hud.form === 'demon' && (
                 <div className="flex items-center justify-between">
-                  <span className="text-[#f87171]">沉刃契约</span>
+                  <span className="text-[#f87171]">渊铁重剑契约</span>
                   <span className="font-mono-num text-[#fecaca]">
                     {hud.isRecoveryLocked ? '偿还硬直中...' : '破限斩击 74px'}
                   </span>
                 </div>
               )}
 
+              {hud.form === 'pact' && (
+                <div className="flex items-center justify-between">
+                  <span className="text-[#fb7185]">猩红契印</span>
+                  <span className="font-mono-num text-[#ffe4e6]">轻度魔化 · 蚀锋疾斩</span>
+                </div>
+              )}
+
+              {hud.form === 'half_demon' && (
+                <div className="flex items-center justify-between">
+                  <span className="text-[#c084fc]">深渊半魔</span>
+                  <span className="font-mono-num text-[#f3e8ff]">重度魔化 · 暗翼裂斩</span>
+                </div>
+              )}
+
               {hud.form === 'human' && (
-                <div className="flex items-center justify-between text-[#d6ccb8]">
+                <div className="flex items-center justify-between text-[#E8DEC8]">
                   <span>武器流派</span>
                   <span className="text-[#f3dfb6]">{WEAPON_META[hud.weapon].name}</span>
                 </div>
@@ -211,18 +243,33 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 {WEAPON_ORDER.map((w) => {
                   const info = WEAPON_META[w];
                   const active = hud.weapon === w;
+                  const locked = !active && !hud.canSwitchWeapon;
                   return (
                     <button
                       key={w}
                       type="button"
-                      onClick={() => onSwitchWeapon(w)}
-                      title={`${info.name}（${info.hotkey}）：${info.passive}`}
+                      onMouseEnter={() => {
+                        if (locked) triggerWeaponLockToast();
+                      }}
+                      onClick={() => {
+                        if (locked) {
+                          triggerWeaponLockToast();
+                          onSwitchWeapon(w);
+                          return;
+                        }
+                        onSwitchWeapon(w);
+                      }}
+                      title={
+                        locked
+                          ? '战斗中无法切换武器，请先清空当前房间'
+                          : `${info.name}（${info.hotkey}）：${info.passive}`
+                      }
                       className={`flex-1 px-1 py-1 text-[10px] font-semibold border transition-all whitespace-nowrap rounded-[2px] ${
                         active
                           ? 'bg-gradient-to-b from-[#3a2614] to-[#1e130b] border-[#d9a756] text-[#fef3c7] shadow-[0_0_8px_rgba(217,167,86,0.28)]'
                           : hud.canSwitchWeapon
-                            ? 'bg-[#120e12] border-[#52402b] text-[#c7b9a5] hover:border-[#C8A878] cursor-pointer'
-                            : 'bg-[#0c0a0d] border-[#261f24] text-[#5c5559] cursor-not-allowed'
+                            ? 'bg-[#120e12] border-[#52402b] text-[#E8DEC8] hover:border-[#C8A878] cursor-pointer'
+                            : 'bg-[#0c0a0d] border-[#261f24] text-[#6f676c] cursor-not-allowed'
                       }`}
                     >
                       <span className="font-mono-num mr-0.5">{info.hotkey}</span>
@@ -491,7 +538,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             <div className="flex items-center justify-end gap-2 mt-1 text-[11px] text-[#b8aa96] font-mono-num">
               <span>进度 {hud.roomIndex + 1}/{hud.totalRooms}</span>
               <span aria-hidden="true">·</span>
-              <span className="text-[#fbbf24]">魂烬 +{hud.soulsEarned}</span>
+              <span className="text-[#fbbf24]">恶魔余烬 +{hud.soulsEarned}</span>
               {hud.gamepadConnected && (
                 <>
                   <span aria-hidden="true">·</span>
@@ -588,7 +635,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               <span className="text-[#e5e7eb] font-mono-num">基础+{hud.nearbyLoot.baseAtkFlat}</span>
             )}
             {hud.nearbyLoot.corruption > 0 && (
-              <span className="text-[#f43f5e] font-mono-num">污染+{hud.nearbyLoot.corruption}</span>
+              <span className="text-[#f43f5e] font-mono-num">腐蚀+{hud.nearbyLoot.corruption}</span>
             )}
             {hud.nearbyLoot.tags.map((t) => (
               <span key={t} style={{ color: BUILD_TAG_META[t].color }} className="text-[10px] font-semibold">
@@ -611,16 +658,16 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         </div>
       )}
 
-      {/* Room-Clear Dual Rewards: Purification Altar & Demon Curse Chest */}
+      {/* Room-Clear Dual Rewards: raised 35px above bottom Demon Ult Orb */}
       {hud.screen === 'PLAYING' && (hud.rewardAltarAvailable || hud.rewardChestAvailable) && (
-        <div className="pointer-events-auto fixed bottom-24 left-1/2 -translate-x-1/2 flex flex-wrap items-center justify-center gap-3 z-20">
+        <div className="pointer-events-auto fixed bottom-[134px] left-1/2 -translate-x-1/2 flex flex-wrap items-center justify-center gap-3 z-20">
           {hud.rewardAltarAvailable && (
             <button
               type="button"
               onClick={onClaimRewardAltar}
               className="gothic-iron-btn gothic-iron-btn-gold px-4 py-2 text-xs font-serif font-bold tracking-wide text-[#fef3c7] cursor-pointer whitespace-nowrap shadow-[0_8px_22px_rgba(0,0,0,0.72)]"
             >
-              净化祭坛 · 祝福三选一
+              净化祭坛 · 免费祝福
             </button>
           )}
           {hud.rewardChestAvailable && (
@@ -629,9 +676,16 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               onClick={onClaimRewardChest}
               className="gothic-iron-btn gothic-iron-btn-blood px-4 py-2 text-xs font-serif font-bold tracking-wide text-[#ffe4e6] cursor-pointer whitespace-nowrap shadow-[0_8px_22px_rgba(0,0,0,0.72)]"
             >
-              恶魔宝箱 · +25腐蚀 | 额外祝福 +{hud.rewardChestSouls}魂晶
+              恶魔宝箱 · +25腐蚀 | 额外祝福 +{hud.rewardChestSouls} 恶魔余烬
             </button>
           )}
+        </div>
+      )}
+
+      {/* Weapon Lock Explanation Toast (shown near bottom when hovering/clicking locked 2/3 in combat) */}
+      {weaponLockToast && hud.screen === 'PLAYING' && (
+        <div className="pointer-events-none fixed bottom-[122px] left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-[3px] border border-[#d97706]/85 bg-[#160e10]/95 text-xs font-serif font-semibold text-[#fde68a] shadow-[0_8px_24px_rgba(0,0,0,0.85)] whitespace-nowrap">
+          战斗中无法切换武器，请先清空当前房间
         </div>
       )}
 
@@ -659,7 +713,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           <SkillSlot label="闪避" hotkey="Space" cooldown={hud.dodgeCooldown} />
           <SkillSlot label="重击" hotkey="Q/右键" cooldown={hud.heavyCooldown} />
           <SkillSlot label="突进斩" hotkey="E" cooldown={hud.skillECooldown} />
-          <SkillSlot label="切换" hotkey="R/1-4" cooldown={hud.switchCooldown} />
+          <SkillSlot label="切换形态" hotkey="R" cooldown={hud.switchCooldown} />
         </div>
 
         <div className="gothic-panel-bg flex flex-wrap items-center justify-end gap-3 border border-[#8C6D46]/80 px-4 py-2 text-[13px] shadow-xl">
@@ -824,7 +878,7 @@ const DemonUltOrb: React.FC<{
       type="button"
       onClick={onClick}
       disabled={!ready}
-      title="魔魂解放 · 恶魔降临 (V / X / L3)"
+      title="魔魂解放 · 恶魔降临 (V / L3)"
       className={`pointer-events-auto group relative w-[112px] h-[112px] flex items-center justify-center focus:outline-none ${
         ready ? 'cursor-pointer gothic-orb-breathe' : 'cursor-default'
       }`}

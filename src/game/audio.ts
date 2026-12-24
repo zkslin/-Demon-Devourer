@@ -1,6 +1,6 @@
 // Procedural Web Audio API synthesizer for weighty dark-fantasy melee, combo foley, Demon Ult & dungeon reverb
 
-export type SoundForm = 'human' | 'wolf' | 'sacred' | 'demon';
+export type SoundForm = 'human' | 'pact' | 'wolf' | 'sacred' | 'demon' | 'half_demon';
 export type HitMaterial = 'bone' | 'armor' | 'flesh';
 export type DungeonAcousticTheme = 'abbey' | 'crypt';
 
@@ -340,9 +340,11 @@ class SoundEngine {
     const effectiveForm: SoundForm = demonUltActive ? 'demon' : form;
     const formCharge = {
       human: { base: 72, peak: 225, osc: 'sawtooth' as OscillatorType, noiseStart: 280, noiseEnd: 1550, glint: 820 },
+      pact: { base: 64, peak: 205, osc: 'sawtooth' as OscillatorType, noiseStart: 250, noiseEnd: 1380, glint: 740 },
       wolf: { base: 92, peak: 280, osc: 'sawtooth' as OscillatorType, noiseStart: 420, noiseEnd: 2200, glint: 960 },
       sacred: { base: 146.83, peak: 440, osc: 'triangle' as OscillatorType, noiseStart: 620, noiseEnd: 2650, glint: 1318.5 },
       demon: { base: 44, peak: 148, osc: 'sawtooth' as OscillatorType, noiseStart: 180, noiseEnd: 1080, glint: 560 },
+      half_demon: { base: 38, peak: 132, osc: 'sawtooth' as OscillatorType, noiseStart: 160, noiseEnd: 960, glint: 500 },
     }[effectiveForm];
 
     const chargeMaster = ctx.createGain();
@@ -465,9 +467,11 @@ class SoundEngine {
     const j = jitter(0.035);
     const timbre = {
       human: { baseFreq: 1, toneType: 'triangle' as OscillatorType, q: 1.5, edgeFreq: 540, gainScale: 1.0 },
+      pact: { baseFreq: 0.9, toneType: 'sawtooth' as OscillatorType, q: 1.4, edgeFreq: 450, gainScale: 1.04 },
       wolf: { baseFreq: 1.28, toneType: 'sawtooth' as OscillatorType, q: 1.9, edgeFreq: 680, gainScale: 1.04 },
       sacred: { baseFreq: 1.15, toneType: 'triangle' as OscillatorType, q: 1.35, edgeFreq: 1040, gainScale: 0.96 },
       demon: { baseFreq: 0.68, toneType: 'sawtooth' as OscillatorType, q: 1.25, edgeFreq: 310, gainScale: 1.14 },
+      half_demon: { baseFreq: 0.62, toneType: 'sawtooth' as OscillatorType, q: 1.2, edgeFreq: 275, gainScale: 1.18 },
     }[form];
 
     // Extra fiery orange abyssal flame-tear whoosh on every swing during Demon Transformation Ultimate
@@ -767,8 +771,9 @@ class SoundEngine {
     });
 
     // 2. Saturated sub-bass body thump (heavier on demon / L3 / HEAVY / Demon Ult)
-    const subStart = (demonUltActive ? 112 : form === 'demon' ? 118 : isFinisher ? 136 : 172) * j;
-    const subEnd = demonUltActive || form === 'demon' ? 26 : isFinisher ? 30 : 42;
+    const isDemonicForm = form === 'demon' || form === 'half_demon';
+    const subStart = (demonUltActive ? 112 : isDemonicForm ? 118 : isFinisher ? 136 : 172) * j;
+    const subEnd = demonUltActive || isDemonicForm ? 26 : isFinisher ? 30 : 42;
     this.emitTone({
       freqStart: subStart,
       freqEnd: subEnd,
@@ -901,7 +906,7 @@ class SoundEngine {
         delay: 0.005,
         reverbSend: reverbSend + 0.16,
       });
-    } else if (form === 'demon' || demonUltActive) {
+    } else if (form === 'demon' || form === 'half_demon' || form === 'pact' || demonUltActive) {
       this.emitTone({
         freqStart: 185 * j,
         freqEnd: 52 * j,
@@ -1194,9 +1199,11 @@ class SoundEngine {
       this.emitNoise({ duration: 0.11, freqStart: 1400, freqEnd: 880, q: 1.8, gain: 0.11, type: 'bandpass', reverbSend: 0.24 });
     } else if (form === 'sacred') {
       this.emitTone({ freqStart: 587.33, freqEnd: 880, duration: 0.18, type: 'triangle', gain: 0.08, reverbSend: 0.42 });
-    } else if (form === 'demon') {
-      this.emitTone({ freqStart: 130, freqEnd: 56, duration: 0.2, type: 'sawtooth', gain: 0.095, reverbSend: 0.38 });
-      this.emitNoise({ duration: 0.14, freqStart: 700, freqEnd: 240, q: 1.2, gain: 0.12, type: 'lowpass', reverbSend: 0.32 });
+    } else if (form === 'demon' || form === 'half_demon') {
+      this.emitTone({ freqStart: form === 'half_demon' ? 110 : 130, freqEnd: 50, duration: 0.22, type: 'sawtooth', gain: 0.1, reverbSend: 0.42 });
+      this.emitNoise({ duration: 0.16, freqStart: 700, freqEnd: 220, q: 1.2, gain: 0.125, type: 'lowpass', reverbSend: 0.36 });
+    } else if (form === 'pact') {
+      this.emitTone({ freqStart: 220, freqEnd: 118, duration: 0.15, type: 'sawtooth', gain: 0.08, reverbSend: 0.32 });
     } else {
       this.emitTone({ freqStart: 320, freqEnd: 480, duration: 0.12, type: 'triangle', gain: 0.07, reverbSend: 0.26 });
     }
