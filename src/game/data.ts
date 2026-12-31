@@ -22,6 +22,7 @@ import {
   UpgradeDef,
   WeaponType,
 } from './types';
+import { getGearRaritySpec } from './rarityConfig';
 
 export const LOGICAL_WIDTH = 640;
 export const LOGICAL_HEIGHT = 360;
@@ -1385,14 +1386,33 @@ export const BUILD_TAG_META: Record<BuildTag, { label: string; color: string }> 
   stagger: { label: '破防', color: '#fbbf24' },
 };
 
+const buildRarityMetaEntry = (
+  rarity: GearRarity,
+  salvage: number,
+  flatAtk: number,
+  corruption: number,
+  labelOverride?: string
+) => {
+  const spec = getGearRaritySpec(rarity);
+  return {
+    label: labelOverride ?? spec.zhName,
+    color: spec.color,
+    glow: spec.borderColor,
+    salvage,
+    flatAtk,
+    corruption,
+    rank: spec.rank,
+  };
+};
+
 export const RARITY_META: Record<
   GearRarity,
   { label: string; color: string; glow: string; salvage: number; flatAtk: number; corruption: number; rank: number }
 > = {
-  common: { label: '普通', color: '#A8B0B8', glow: '#6E757C', salvage: 12, flatAtk: 0, corruption: 0, rank: 1 },
-  rare: { label: '稀有', color: '#3898FF', glow: '#1B5FB8', salvage: 24, flatAtk: 2, corruption: 5, rank: 3 },
-  epic: { label: '史诗', color: '#A349FF', glow: '#6A22B8', salvage: 40, flatAtk: 4, corruption: 12, rank: 4 },
-  cursed: { label: '神话·魔器', color: '#FF2A4B', glow: '#FFD700', salvage: 60, flatAtk: 5, corruption: 20, rank: 6 },
+  common: buildRarityMetaEntry('common', 12, 0, 0),
+  rare: buildRarityMetaEntry('rare', 24, 2, 5),
+  epic: buildRarityMetaEntry('epic', 40, 4, 12),
+  cursed: buildRarityMetaEntry('cursed', 60, 5, 20, `${getGearRaritySpec('cursed').zhName}·魔器`),
 };
 
 export const GEAR_SLOT_LABELS: Record<GearSlot, string> = {
