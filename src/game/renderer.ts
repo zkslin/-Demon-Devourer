@@ -16,6 +16,94 @@ const arenaCache: Record<'abbey' | 'crypt', HTMLCanvasElement | null> = {
   crypt: null,
 };
 
+// Offscreen cached glow/dust particle sprites & static vignette to avoid 50-150+ per-frame gradient allocations
+const glowSpriteCache = new Map<string, HTMLCanvasElement>();
+const dustSpriteCache = new Map<string, HTMLCanvasElement>();
+let staticAtmosphereOverlay: HTMLCanvasElement | null = null;
+
+function getGlowSprite(color: string): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const cached = glowSpriteCache.get(color);
+  if (cached) return cached;
+  if (glowSpriteCache.size >= 64) {
+    glowSpriteCache.clear();
+  }
+  const c = document.createElement('canvas');
+  c.width = 32;
+  c.height = 32;
+  const gctx = c.getContext('2d');
+  if (!gctx) return null;
+  const g = gctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+  g.addColorStop(0, '#fffbeb');
+  g.addColorStop(0.35, color);
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  gctx.fillStyle = g;
+  gctx.fillRect(0, 0, 32, 32);
+  glowSpriteCache.set(color, c);
+  return c;
+}
+
+function getDustSprite(color: string): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const cached = dustSpriteCache.get(color);
+  if (cached) return cached;
+  if (dustSpriteCache.size >= 64) {
+    dustSpriteCache.clear();
+  }
+  const c = document.createElement('canvas');
+  c.width = 32;
+  c.height = 32;
+  const gctx = c.getContext('2d');
+  if (!gctx) return null;
+  const g = gctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+  g.addColorStop(0, color);
+  g.addColorStop(0.65, hexToRgba(color, 0.52));
+  g.addColorStop(1, hexToRgba(color, 0));
+  gctx.fillStyle = g;
+  gctx.fillRect(0, 0, 32, 32);
+  dustSpriteCache.set(color, c);
+  return c;
+}
+
+function getStaticAtmosphereOverlay(): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  if (staticAtmosphereOverlay) return staticAtmosphereOverlay;
+  const c = document.createElement('canvas');
+  c.width = LOGICAL_WIDTH;
+  c.height = LOGICAL_HEIGHT;
+  const octx = c.getContext('2d');
+  if (!octx) return null;
+
+  const topDepth = octx.createLinearGradient(0, 0, 0, 74);
+  topDepth.addColorStop(0, 'rgba(5, 4, 9, 0.74)');
+  topDepth.addColorStop(1, 'rgba(5, 4, 9, 0)');
+  octx.fillStyle = topDepth;
+  octx.fillRect(0, 0, LOGICAL_WIDTH, 74);
+
+  const botDepth = octx.createLinearGradient(0, LOGICAL_HEIGHT - 68, 0, LOGICAL_HEIGHT);
+  botDepth.addColorStop(0, 'rgba(5, 4, 9, 0)');
+  botDepth.addColorStop(1, 'rgba(5, 4, 9, 0.78)');
+  octx.fillStyle = botDepth;
+  octx.fillRect(0, LOGICAL_HEIGHT - 68, LOGICAL_WIDTH, 68);
+
+  const vig = octx.createRadialGradient(
+    LOGICAL_WIDTH / 2,
+    LOGICAL_HEIGHT / 2,
+    132,
+    LOGICAL_WIDTH / 2,
+    LOGICAL_HEIGHT / 2,
+    385
+  );
+  vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  vig.addColorStop(0.65, 'rgba(5, 4, 9, 0.25)');
+  vig.addColorStop(1, 'rgba(4, 3, 8, 0.68)');
+  octx.fillStyle = vig;
+  octx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+  staticAtmosphereOverlay = c;
+  return c;
+}
+
 function seededRand(seed: number): number {
   const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
   return x - Math.floor(x);
@@ -340,18 +428,19 @@ export function renderGame(ctx: CanvasRenderingContext2D, engine: GameEngine, sc
 
   for (const pt of engine.particles) {
     if (pt.kind !== 'dust') continue;
-    ctx.save();
-    ctx.globalAlpha = pt.alpha;
     const rx = pt.size;
     const ry = pt.size * 0.62;
-    const dg = ctx.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, rx);
-    dg.addColorStop(0, pt.color);
-    dg.addColorStop(0.65, hexToRgba(pt.color, 0.52));
-    dg.addColorStop(1, hexToRgba(pt.color, 0));
-    ctx.fillStyle = dg;
-    ctx.beginPath();
-    ctx.ellipse(pt.x, pt.y, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fill();
+    const sprite = getDustSprite(pt.color);
+    ctx.save();
+    ctx.globalAlpha = pt.alpha;
+    if (sprite) {
+      ctx.drawImage(sprite, pt.x - rx, pt.y - ry, rx * 2, ry * 2);
+    } else {
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.ellipse(pt.x, pt.y, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
   }
 
@@ -820,15 +909,16 @@ export function renderGame(ctx: CanvasRenderingContext2D, engine: GameEngine, sc
     ctx.save();
     ctx.globalAlpha = pt.alpha;
     ctx.globalCompositeOperation = 'lighter';
-    const r = pt.size * 0.9;
-    const g = ctx.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, r * 2.1);
-    g.addColorStop(0, '#fffbeb');
-    g.addColorStop(0.35, pt.color);
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(pt.x, pt.y, r * 2.1, 0, Math.PI * 2);
-    ctx.fill();
+    const r = pt.size * 0.9 * 2.1;
+    const sprite = getGlowSprite(pt.color);
+    if (sprite) {
+      ctx.drawImage(sprite, pt.x - r, pt.y - r, r * 2, r * 2);
+    } else {
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, r * 0.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
   }
 
@@ -909,17 +999,22 @@ export function renderGame(ctx: CanvasRenderingContext2D, engine: GameEngine, sc
     const sx = (ft.x - focusX) * zoom + cx + engine.shakeX + jitterX;
     const sy = (ft.y - focusY) * zoom + cy + engine.shakeY + jitterY;
     const critPop = ft.isCrit ? 1 + (ft.shake ? 0.28 : 0.18) * Math.pow(progress, 2) : 1;
+    const baseSize = Math.round(ft.size);
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.font = `${ft.isCrit ? '900 ' : '700 '}${(ft.size * critPop).toFixed(1)}px "JetBrains Mono", "Noto Serif SC", monospace`;
+    ctx.translate(sx, sy);
+    if (critPop !== 1) {
+      ctx.scale(critPop, critPop);
+    }
+    ctx.font = `${ft.isCrit ? '900 ' : '700 '}${baseSize}px "JetBrains Mono", "Noto Serif SC", monospace`;
     ctx.textAlign = 'center';
     ctx.lineJoin = 'round';
     ctx.miterLimit = 2;
     ctx.lineWidth = ft.shake ? 5.2 : ft.isCrit ? 4.4 : 3.6;
     ctx.strokeStyle = '#0B0A0D';
-    ctx.strokeText(ft.text, sx, sy);
+    ctx.strokeText(ft.text, 0, 0);
     ctx.fillStyle = ft.color;
-    ctx.fillText(ft.text, sx, sy);
+    ctx.fillText(ft.text, 0, 0);
     ctx.restore();
   }
 
@@ -2693,33 +2788,12 @@ function drawHd2dAtmosphere(ctx: CanvasRenderingContext2D, engine: GameEngine, i
   ctx.fillStyle = centerGlow;
   ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
-  // 3. HD-2D Tilt-Shift Depth Banding & Deep Corner Vignette
+  // 3. HD-2D Tilt-Shift Depth Banding & Deep Corner Vignette (cached offscreen)
   ctx.globalCompositeOperation = 'source-over';
-  const topDepth = ctx.createLinearGradient(0, 0, 0, 74);
-  topDepth.addColorStop(0, 'rgba(5, 4, 9, 0.74)');
-  topDepth.addColorStop(1, 'rgba(5, 4, 9, 0)');
-  ctx.fillStyle = topDepth;
-  ctx.fillRect(0, 0, LOGICAL_WIDTH, 74);
-
-  const botDepth = ctx.createLinearGradient(0, LOGICAL_HEIGHT - 68, 0, LOGICAL_HEIGHT);
-  botDepth.addColorStop(0, 'rgba(5, 4, 9, 0)');
-  botDepth.addColorStop(1, 'rgba(5, 4, 9, 0.78)');
-  ctx.fillStyle = botDepth;
-  ctx.fillRect(0, LOGICAL_HEIGHT - 68, LOGICAL_WIDTH, 68);
-
-  const vig = ctx.createRadialGradient(
-    LOGICAL_WIDTH / 2,
-    LOGICAL_HEIGHT / 2,
-    132,
-    LOGICAL_WIDTH / 2,
-    LOGICAL_HEIGHT / 2,
-    385
-  );
-  vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
-  vig.addColorStop(0.65, 'rgba(5, 4, 9, 0.25)');
-  vig.addColorStop(1, 'rgba(4, 3, 8, 0.68)');
-  ctx.fillStyle = vig;
-  ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+  const staticOverlay = getStaticAtmosphereOverlay();
+  if (staticOverlay) {
+    ctx.drawImage(staticOverlay, 0, 0);
+  }
 
   // CRS_04 Blind Rage: clear full visibility with a subtle crimson fury edge pulse
   if (engine.player.upgrades.includes('CRS_04') && engine.screen === 'PLAYING') {
@@ -3037,9 +3111,19 @@ function drawDemonUltPlayerAura(
 }
 
 function hexToRgba(hex: string, alpha: number): string {
-  const clean = hex.replace('#', '');
-  const r = parseInt(clean.slice(0, 2), 16) || 239;
-  const g = parseInt(clean.slice(2, 4), 16) || 68;
-  const b = parseInt(clean.slice(4, 6), 16) || 68;
+  const clean = hex.replace('#', '').trim();
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : clean;
+  const rRaw = parseInt(full.slice(0, 2), 16);
+  const gRaw = parseInt(full.slice(2, 4), 16);
+  const bRaw = parseInt(full.slice(4, 6), 16);
+  const r = Number.isNaN(rRaw) ? 239 : rRaw;
+  const g = Number.isNaN(gRaw) ? 68 : gRaw;
+  const b = Number.isNaN(bRaw) ? 68 : bRaw;
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }

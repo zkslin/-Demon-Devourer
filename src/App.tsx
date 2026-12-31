@@ -19,13 +19,12 @@ export default function App() {
   });
 
   if (!engineRef.current) {
-    engineRef.current = new GameEngine((snapshot) => {
-      setHud(snapshot);
-    });
+    engineRef.current = new GameEngine();
   }
 
   useEffect(() => {
     const engine = engineRef.current!;
+    engine.setHudSync(setHud);
     setHud(engine.getSnapshot());
     setMeta({ ...engine.meta });
     setSettings({ ...engine.settings });
@@ -35,6 +34,15 @@ export default function App() {
 
       if (engine.screen === 'TITLE_MENU') {
         if ((e.code === 'Enter' || e.code === 'Space') && !document.querySelector('[data-camp-modal="true"]')) {
+          const activeEl = document.activeElement as HTMLElement | null;
+          if (
+            activeEl &&
+            activeEl !== document.body &&
+            activeEl !== document.documentElement &&
+            activeEl.closest('button, a, input, select, textarea, [role="button"], [tabindex]')
+          ) {
+            return;
+          }
           e.preventDefault();
           engine.startNewRun('human');
           setMeta({ ...engine.meta });
@@ -117,6 +125,7 @@ export default function App() {
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
     return () => {
+      engine.setHudSync(undefined);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);

@@ -89,21 +89,62 @@ class SoundEngine {
 
   public muted = false;
 
-  private ensureContext(): AudioContext | null {
-    if (this.muted) return null;
-    if (!this.ctx && typeof window !== 'undefined') {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (AudioCtx) {
-        this.ctx = new AudioCtx();
-        this.initAudioGraph(this.ctx);
+  public setMuted(muted: boolean) {
+    this.muted = muted;
+    if (muted) {
+      this.cancelHeavyCharge();
+      if (this.masterGain && this.ctx) {
+        try {
+          const now = this.ctx.currentTime;
+          this.masterGain.gain.cancelScheduledValues(now);
+          this.masterGain.gain.setValueAtTime(0, now);
+        } catch {
+          // ignore
+        }
+      }
+      if (this.ctx && this.ctx.state === 'running') {
+        this.ctx.suspend().catch(() => {});
+      }
+    } else {
+      if (this.masterGain && this.ctx) {
+        try {
+          const now = this.ctx.currentTime;
+          this.masterGain.gain.cancelScheduledValues(now);
+          this.masterGain.gain.setValueAtTime(0.94, now);
+        } catch {
+          // ignore
+        }
+      }
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
       }
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
+  }
+
+  private ensureContext(): AudioContext | null {
+    if (this.muted) return null;
+    try {
+      if (!this.ctx && typeof window !== 'undefined') {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtx) {
+          this.ctx = new AudioCtx();
+          this.initAudioGraph(this.ctx);
+        }
+      }
+      if (!this.ctx) return null;
+      if (this.ctx.state !== 'running') {
+        // Trigger async unlock on gesture without piling pre-unlock voices at t=0
+        if (this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+        return null;
+      }
+      return this.ctx;
+    } catch {
+      return null;
     }
-    return this.ctx;
   }
 
   private initAudioGraph(ctx: AudioContext) {
@@ -238,13 +279,15 @@ class SoundEngine {
     reverbSend = 0,
     pan = 0,
     dryDrive = false
-  ) {
+  ): () => void {
+    const owned: AudioNode[] = [node];
     let out: AudioNode = node;
     if (pan !== 0 && typeof ctx.createStereoPanner === 'function') {
       const panner = ctx.createStereoPanner();
       panner.pan.value = Math.max(-1, Math.min(1, pan));
       node.connect(panner);
       out = panner;
+      owned.push(panner);
     }
     if (dryDrive && this.impactBusGain) {
       out.connect(this.impactBusGain);
@@ -260,64 +303,111 @@ class SoundEngine {
       send.gain.value = reverbSend;
       out.connect(send);
       send.connect(this.reverbSendBus);
+      owned.push(send);
     }
+    return () => {
+      for (const n of owned) {
+        try {
+          n.disconnect();
+        } catch {
+          // already disconnected
+        }
+      }
+    };
   }
 
   private emitNoise(opts: NoiseOptions) {
     const ctx = this.ensureContext();
     if (!ctx || !this.noiseBuffer) return;
 
-    const t = ctx.currentTime + (opts.delay ?? 0);
-    const attack = Math.min(opts.attack ?? 0.003, opts.duration * 0.45);
+    try {
+      const t = ctx.currentTime + (opts.delay ?? 0);
+      const attack = Math.min(opts.attack ?? 0.003, opts.duration * 0.45);
 
-    const source = ctx.createBufferSource();
-    source.buffer = this.noiseBuffer;
-    const maxOffset = Math.max(0, this.noiseBuffer.duration - opts.duration - 0.05);
-    const offset = Math.random() * maxOffset;
+      const source = ctx.createBufferSource();
+      source.buffer = this.noiseBuffer;
+      const maxOffset = Math.max(0, this.noiseBuffer.duration - opts.duration - 0.05);
+      const offset = Math.random() * maxOffset;
 
-    const filter = ctx.createBiquadFilter();
-    filter.type = opts.type ?? 'bandpass';
-    filter.Q.setValueAtTime(opts.q ?? 1.2, t);
-    filter.frequency.setValueAtTime(Math.max(40, opts.freqStart), t);
-    if (opts.freqEnd !== undefined) {
-      filter.frequency.exponentialRampToValueAtTime(Math.max(40, opts.freqEnd), t + opts.duration);
+      const filter = ctx.createBiquadFilter();
+      filter.type = opts.type ?? 'bandpass';
+      filter.Q.setValueAtTime(opts.q ?? 1.2, t);
+      filter.frequency.setValueAtTime(Math.max(40, opts.freqStart), t);
+      if (opts.freqEnd !== undefined) {
+        filter.frequency.exponentialRampToValueAtTime(Math.max(40, opts.freqEnd), t + opts.duration);
+      }
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0008, t);
+      gain.gain.linearRampToValueAtTime(Math.max(0.001, opts.gain), t + attack);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + opts.duration);
+
+      source.connect(filter);
+      filter.connect(gain);
+      const disposeOutput = this.connectOutput(
+        gain,
+        ctx,
+        opts.reverbSend ?? 0,
+        opts.pan ?? 0,
+        opts.dryDrive ?? false
+      );
+      source.onended = () => {
+        try {
+          source.disconnect();
+          filter.disconnect();
+        } catch {
+          // ignore
+        }
+        disposeOutput();
+      };
+
+      source.start(t, offset, opts.duration + 0.02);
+      source.stop(t + opts.duration + 0.03);
+    } catch {
+      // Ignore Web Audio scheduling errors
     }
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.0008, t);
-    gain.gain.linearRampToValueAtTime(Math.max(0.001, opts.gain), t + attack);
-    gain.gain.exponentialRampToValueAtTime(0.0008, t + opts.duration);
-
-    source.connect(filter);
-    filter.connect(gain);
-    this.connectOutput(gain, ctx, opts.reverbSend ?? 0, opts.pan ?? 0, opts.dryDrive ?? false);
-
-    source.start(t, offset, opts.duration + 0.02);
-    source.stop(t + opts.duration + 0.03);
   }
 
   private emitTone(opts: ToneOptions) {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
-    const t = ctx.currentTime + (opts.delay ?? 0);
-    const attack = Math.min(opts.attack ?? 0.004, opts.duration * 0.4);
+    try {
+      const t = ctx.currentTime + (opts.delay ?? 0);
+      const attack = Math.min(opts.attack ?? 0.004, opts.duration * 0.4);
 
-    const osc = ctx.createOscillator();
-    osc.type = opts.type;
-    osc.frequency.setValueAtTime(Math.max(20, opts.freqStart), t);
-    osc.frequency.exponentialRampToValueAtTime(Math.max(20, opts.freqEnd), t + opts.duration);
+      const osc = ctx.createOscillator();
+      osc.type = opts.type;
+      osc.frequency.setValueAtTime(Math.max(20, opts.freqStart), t);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, opts.freqEnd), t + opts.duration);
 
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.0008, t);
-    gain.gain.linearRampToValueAtTime(Math.max(0.001, opts.gain), t + attack);
-    gain.gain.exponentialRampToValueAtTime(0.0008, t + opts.duration);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0008, t);
+      gain.gain.linearRampToValueAtTime(Math.max(0.001, opts.gain), t + attack);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + opts.duration);
 
-    osc.connect(gain);
-    this.connectOutput(gain, ctx, opts.reverbSend ?? 0, opts.pan ?? 0, opts.dryDrive ?? false);
+      osc.connect(gain);
+      const disposeOutput = this.connectOutput(
+        gain,
+        ctx,
+        opts.reverbSend ?? 0,
+        opts.pan ?? 0,
+        opts.dryDrive ?? false
+      );
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+        } catch {
+          // ignore
+        }
+        disposeOutput();
+      };
 
-    osc.start(t);
-    osc.stop(t + opts.duration + 0.02);
+      osc.start(t);
+      osc.stop(t + opts.duration + 0.02);
+    } catch {
+      // Ignore Web Audio scheduling errors
+    }
   }
 
   public cancelHeavyCharge() {
@@ -333,128 +423,157 @@ class SoundEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.noiseBuffer) return;
 
-    const safeDur = Math.max(0.12, duration);
-    const t = ctx.currentTime;
-    const j = jitter(0.025);
+    try {
+      const safeDur = Math.max(0.12, duration);
+      const t = ctx.currentTime;
+      const j = jitter(0.025);
 
-    const effectiveForm: SoundForm = demonUltActive ? 'demon' : form;
-    const formCharge = {
-      human: { base: 72, peak: 225, osc: 'sawtooth' as OscillatorType, noiseStart: 280, noiseEnd: 1550, glint: 820 },
-      pact: { base: 64, peak: 205, osc: 'sawtooth' as OscillatorType, noiseStart: 250, noiseEnd: 1380, glint: 740 },
-      wolf: { base: 92, peak: 280, osc: 'sawtooth' as OscillatorType, noiseStart: 420, noiseEnd: 2200, glint: 960 },
-      sacred: { base: 146.83, peak: 440, osc: 'triangle' as OscillatorType, noiseStart: 620, noiseEnd: 2650, glint: 1318.5 },
-      demon: { base: 44, peak: 148, osc: 'sawtooth' as OscillatorType, noiseStart: 180, noiseEnd: 1080, glint: 560 },
-      half_demon: { base: 38, peak: 132, osc: 'sawtooth' as OscillatorType, noiseStart: 160, noiseEnd: 960, glint: 500 },
-    }[effectiveForm];
+      const effectiveForm: SoundForm = demonUltActive ? 'demon' : form;
+      const formCharge = {
+        human: { base: 72, peak: 225, osc: 'sawtooth' as OscillatorType, noiseStart: 280, noiseEnd: 1550, glint: 820 },
+        pact: { base: 64, peak: 205, osc: 'sawtooth' as OscillatorType, noiseStart: 250, noiseEnd: 1380, glint: 740 },
+        wolf: { base: 92, peak: 280, osc: 'sawtooth' as OscillatorType, noiseStart: 420, noiseEnd: 2200, glint: 960 },
+        sacred: { base: 146.83, peak: 440, osc: 'triangle' as OscillatorType, noiseStart: 620, noiseEnd: 2650, glint: 1318.5 },
+        demon: { base: 44, peak: 148, osc: 'sawtooth' as OscillatorType, noiseStart: 180, noiseEnd: 1080, glint: 560 },
+        half_demon: { base: 38, peak: 132, osc: 'sawtooth' as OscillatorType, noiseStart: 160, noiseEnd: 960, glint: 500 },
+      }[effectiveForm];
 
-    const chargeMaster = ctx.createGain();
-    chargeMaster.gain.setValueAtTime(0.001, t);
-    chargeMaster.gain.exponentialRampToValueAtTime(demonUltActive ? 1.1 : 0.95, t + safeDur * 0.88);
-    chargeMaster.gain.exponentialRampToValueAtTime(0.001, t + safeDur + 0.06);
-    this.connectOutput(chargeMaster, ctx, demonUltActive ? 0.44 : 0.34, 0);
+      const chargeMaster = ctx.createGain();
+      chargeMaster.gain.setValueAtTime(0.001, t);
+      chargeMaster.gain.exponentialRampToValueAtTime(demonUltActive ? 1.1 : 0.95, t + safeDur * 0.88);
+      chargeMaster.gain.exponentialRampToValueAtTime(0.001, t + safeDur + 0.06);
+      const disposeOutput = this.connectOutput(chargeMaster, ctx, demonUltActive ? 0.44 : 0.34, 0);
 
-    // 1. Rising tension oscillator with sweeping lowpass filter
-    const osc = ctx.createOscillator();
-    osc.type = formCharge.osc;
-    osc.frequency.setValueAtTime(formCharge.base * j, t);
-    osc.frequency.exponentialRampToValueAtTime(formCharge.peak * j, t + safeDur);
+      // 1. Rising tension oscillator with sweeping lowpass filter
+      const osc = ctx.createOscillator();
+      osc.type = formCharge.osc;
+      osc.frequency.setValueAtTime(formCharge.base * j, t);
+      osc.frequency.exponentialRampToValueAtTime(formCharge.peak * j, t + safeDur);
 
-    const oscFilter = ctx.createBiquadFilter();
-    oscFilter.type = 'lowpass';
-    oscFilter.frequency.setValueAtTime(formCharge.base * 3.2, t);
-    oscFilter.frequency.exponentialRampToValueAtTime(formCharge.peak * 5.2, t + safeDur);
-    oscFilter.Q.value = 3.2;
+      const oscFilter = ctx.createBiquadFilter();
+      oscFilter.type = 'lowpass';
+      oscFilter.frequency.setValueAtTime(formCharge.base * 3.2, t);
+      oscFilter.frequency.exponentialRampToValueAtTime(formCharge.peak * 5.2, t + safeDur);
+      oscFilter.Q.value = 3.2;
 
-    const oscGain = ctx.createGain();
-    oscGain.gain.setValueAtTime(0.001, t);
-    oscGain.gain.linearRampToValueAtTime(effectiveForm === 'sacred' ? 0.088 : 0.08, t + safeDur * 0.78);
-    oscGain.gain.exponentialRampToValueAtTime(0.001, t + safeDur + 0.04);
+      const oscGain = ctx.createGain();
+      oscGain.gain.setValueAtTime(0.001, t);
+      oscGain.gain.linearRampToValueAtTime(effectiveForm === 'sacred' ? 0.088 : 0.08, t + safeDur * 0.78);
+      oscGain.gain.exponentialRampToValueAtTime(0.001, t + safeDur + 0.04);
 
-    osc.connect(oscFilter);
-    oscFilter.connect(oscGain);
-    oscGain.connect(chargeMaster);
+      osc.connect(oscFilter);
+      oscFilter.connect(oscGain);
+      oscGain.connect(chargeMaster);
 
-    // 2. Subharmonic weight riser
-    const subOsc = ctx.createOscillator();
-    subOsc.type = 'sine';
-    subOsc.frequency.setValueAtTime(Math.max(30, formCharge.base * 0.55) * j, t);
-    subOsc.frequency.exponentialRampToValueAtTime(Math.max(55, formCharge.peak * 0.46) * j, t + safeDur);
+      // 2. Subharmonic weight riser
+      const subOsc = ctx.createOscillator();
+      subOsc.type = 'sine';
+      subOsc.frequency.setValueAtTime(Math.max(30, formCharge.base * 0.55) * j, t);
+      subOsc.frequency.exponentialRampToValueAtTime(Math.max(55, formCharge.peak * 0.46) * j, t + safeDur);
 
-    const subGain = ctx.createGain();
-    subGain.gain.setValueAtTime(0.001, t);
-    subGain.gain.linearRampToValueAtTime(demonUltActive ? 0.14 : 0.11, t + safeDur * 0.85);
-    subGain.gain.exponentialRampToValueAtTime(0.001, t + safeDur + 0.04);
+      const subGain = ctx.createGain();
+      subGain.gain.setValueAtTime(0.001, t);
+      subGain.gain.linearRampToValueAtTime(demonUltActive ? 0.14 : 0.11, t + safeDur * 0.85);
+      subGain.gain.exponentialRampToValueAtTime(0.001, t + safeDur + 0.04);
 
-    subOsc.connect(subGain);
-    subGain.connect(chargeMaster);
+      subOsc.connect(subGain);
+      subGain.connect(chargeMaster);
 
-    // 3. Air suction noise sweep
-    const noise = ctx.createBufferSource();
-    noise.buffer = this.noiseBuffer;
-    const noiseFilter = ctx.createBiquadFilter();
-    noiseFilter.type = 'bandpass';
-    noiseFilter.Q.value = 2.6;
-    noiseFilter.frequency.setValueAtTime(formCharge.noiseStart * j, t);
-    noiseFilter.frequency.exponentialRampToValueAtTime(formCharge.noiseEnd * j, t + safeDur);
+      // 3. Air suction noise sweep
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.noiseBuffer;
+      const noiseFilter = ctx.createBiquadFilter();
+      noiseFilter.type = 'bandpass';
+      noiseFilter.Q.value = 2.6;
+      noiseFilter.frequency.setValueAtTime(formCharge.noiseStart * j, t);
+      noiseFilter.frequency.exponentialRampToValueAtTime(formCharge.noiseEnd * j, t + safeDur);
 
-    const noiseGain = ctx.createGain();
-    noiseGain.gain.setValueAtTime(0.001, t);
-    noiseGain.gain.linearRampToValueAtTime(0.13, t + safeDur * 0.82);
-    noiseGain.gain.exponentialRampToValueAtTime(0.001, t + safeDur + 0.04);
+      const noiseGain = ctx.createGain();
+      noiseGain.gain.setValueAtTime(0.001, t);
+      noiseGain.gain.linearRampToValueAtTime(0.13, t + safeDur * 0.82);
+      noiseGain.gain.exponentialRampToValueAtTime(0.001, t + safeDur + 0.04);
 
-    noise.connect(noiseFilter);
-    noiseFilter.connect(noiseGain);
-    noiseGain.connect(chargeMaster);
+      noise.connect(noiseFilter);
+      noiseFilter.connect(noiseGain);
+      noiseGain.connect(chargeMaster);
 
-    // 4. Peak-charge metallic glint cue
-    const glintTime = t + safeDur * 0.76;
-    const glint = ctx.createOscillator();
-    glint.type = 'triangle';
-    glint.frequency.setValueAtTime(formCharge.glint * j, glintTime);
-    glint.frequency.exponentialRampToValueAtTime(formCharge.glint * 1.32 * j, glintTime + 0.12);
+      // 4. Peak-charge metallic glint cue
+      const glintTime = t + safeDur * 0.76;
+      const glint = ctx.createOscillator();
+      glint.type = 'triangle';
+      glint.frequency.setValueAtTime(formCharge.glint * j, glintTime);
+      glint.frequency.exponentialRampToValueAtTime(formCharge.glint * 1.32 * j, glintTime + 0.12);
 
-    const glintGain = ctx.createGain();
-    glintGain.gain.setValueAtTime(0.0008, glintTime);
-    glintGain.gain.linearRampToValueAtTime(effectiveForm === 'sacred' ? 0.08 : 0.06, glintTime + 0.014);
-    glintGain.gain.exponentialRampToValueAtTime(0.0008, glintTime + 0.16);
+      const glintGain = ctx.createGain();
+      glintGain.gain.setValueAtTime(0.0008, glintTime);
+      glintGain.gain.linearRampToValueAtTime(effectiveForm === 'sacred' ? 0.08 : 0.06, glintTime + 0.014);
+      glintGain.gain.exponentialRampToValueAtTime(0.0008, glintTime + 0.16);
 
-    glint.connect(glintGain);
-    glintGain.connect(chargeMaster);
+      glint.connect(glintGain);
+      glintGain.connect(chargeMaster);
 
-    osc.start(t);
-    subOsc.start(t);
-    noise.start(t, Math.random() * 0.8, safeDur + 0.08);
-    glint.start(glintTime);
+      const noiseDur = Math.min(this.noiseBuffer.duration, safeDur + 0.08);
+      const maxNoiseOffset = Math.max(0, this.noiseBuffer.duration - noiseDur - 0.04);
 
-    osc.stop(t + safeDur + 0.08);
-    subOsc.stop(t + safeDur + 0.08);
-    noise.stop(t + safeDur + 0.08);
-    glint.stop(glintTime + 0.18);
+      osc.start(t);
+      subOsc.start(t);
+      noise.start(t, Math.random() * maxNoiseOffset, noiseDur);
+      glint.start(glintTime);
 
-    let stopped = false;
-    const cleanupTimer = window.setTimeout(() => {
-      if (!stopped) {
-        this.activeChargeStop = null;
-      }
-    }, Math.ceil((safeDur + 0.12) * 1000));
+      osc.stop(t + safeDur + 0.08);
+      subOsc.stop(t + safeDur + 0.08);
+      noise.stop(t + safeDur + 0.08);
+      glint.stop(glintTime + 0.18);
 
-    this.activeChargeStop = () => {
-      if (stopped) return;
-      stopped = true;
-      window.clearTimeout(cleanupTimer);
-      const now = ctx.currentTime;
-      try {
-        chargeMaster.gain.cancelScheduledValues(now);
-        chargeMaster.gain.setValueAtTime(Math.max(0.0008, chargeMaster.gain.value), now);
-        chargeMaster.gain.exponentialRampToValueAtTime(0.0008, now + 0.025);
-        osc.stop(now + 0.03);
-        subOsc.stop(now + 0.03);
-        noise.stop(now + 0.03);
-        glint.stop(now + 0.03);
-      } catch {
-        // Already stopped
-      }
-    };
+      let disposed = false;
+      const disposeGraph = () => {
+        if (disposed) return;
+        disposed = true;
+        for (const n of [osc, oscFilter, oscGain, subOsc, subGain, noise, noiseFilter, noiseGain, glint, glintGain]) {
+          try {
+            n.disconnect();
+          } catch {
+            // ignore
+          }
+        }
+        disposeOutput();
+      };
+
+      let stopped = false;
+      const stopFn = () => {
+        if (stopped) return;
+        stopped = true;
+        if (this.activeChargeStop === stopFn) {
+          this.activeChargeStop = null;
+        }
+        const now = ctx.currentTime;
+        try {
+          chargeMaster.gain.cancelScheduledValues(now);
+          chargeMaster.gain.setValueAtTime(Math.max(0.0008, chargeMaster.gain.value), now);
+          chargeMaster.gain.exponentialRampToValueAtTime(0.0008, now + 0.025);
+        } catch {
+          // ignore
+        }
+        for (const src of [osc, subOsc, noise, glint]) {
+          try {
+            src.stop(now + 0.03);
+          } catch {
+            // already stopped
+          }
+        }
+      };
+
+      glint.onended = () => {
+        if (this.activeChargeStop === stopFn) {
+          this.activeChargeStop = null;
+        }
+        disposeGraph();
+      };
+
+      this.activeChargeStop = stopFn;
+    } catch {
+      // Ignore Web Audio scheduling errors
+    }
   }
 
   playSwing(
