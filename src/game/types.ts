@@ -337,6 +337,7 @@ export interface MetaProgression {
   altarActive: AltarNodeLevels;
   altarPresets: Record<OriginId, [AltarNodeLevels, AltarNodeLevels, AltarNodeLevels]>;
   activePresetIndex: Record<OriginId, 0 | 1 | 2>;
+  starterGranted?: boolean;
 }
 
 export interface LootDrop {
@@ -646,6 +647,8 @@ export interface PlayerState {
   dodgeCooldown: number;
   invulnTimer: number;
   dodgeFulfilledThisDash: boolean;
+  dodgeShieldGrantedThisDash: boolean;
+  armorRendTimer: number; // 1.2s guaranteed crit window after dodge (relic_armor_rend)
   afterimages: Array<{ x: number; y: number; alpha: number; form: PowerForm; facing: number; isDodge?: boolean }>;
 
   // Skills
@@ -687,6 +690,9 @@ export interface PlayerState {
   shieldTimer: number;
   ghostStepTimer: number; // SHD_01 move speed buff
   ghostCritReady: boolean; // SHD_01 next attack +40% crit
+  ghostCritAttackId: number; // Keeps SHD_01 bonus active across all targets hit by the same swing
+  dmnS5CritReady: boolean; // DMN_S5 next attack +30% crit damage (separate from SHD_01)
+  dmnS5CritAttackId: number; // Keeps DMN_S5 bonus active across all targets hit by the same swing
   nightfallTimer: number; // SHD_06 crit shadow wave buff
   hpDrainAccum: number; // CRS_03 1 HP/sec drain accumulator
   dashHitEnemyIds: number[]; // CRS_05 dash-through deduplication

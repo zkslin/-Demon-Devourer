@@ -75,6 +75,7 @@ import {
   FloatingText,
   GameScreen,
   GearMechanismKey,
+  GearRarity,
   GroundCrackDecal,
   HudSnapshot,
   LoadoutSlot,
@@ -106,18 +107,47 @@ interface DelayedShockwave {
 
 const META_STORAGE_KEY = 'dungeon_demons_meta_v1';
 
+function isValidRarity(v: unknown): v is GearRarity {
+  return v === 'common' || v === 'rare' || v === 'epic' || v === 'cursed';
+}
+
+function safeNonNegNum(v: unknown, fallback = 0): number {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : fallback;
+}
+
+function safeNonNegInt(v: unknown, fallback = 0, max = Number.MAX_SAFE_INTEGER): number {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) return fallback;
+  return Math.min(max, Math.floor(v));
+}
+
 function isValidMetaGear(item: unknown): item is LootGear {
   if (!item || typeof item !== 'object') return false;
   const g = item as Partial<LootGear>;
-  return (
-    typeof g.id === 'string' &&
-    typeof g.name === 'string' &&
-    (g.slot === 'weapon' || g.slot === 'armor' || g.slot === 'relic') &&
-    typeof g.baseAtkFlat === 'number' &&
-    typeof g.corruption === 'number' &&
-    Array.isArray(g.affixes) &&
-    Array.isArray(g.tags)
-  );
+  if (
+    typeof g.id !== 'string' ||
+    !g.id ||
+    typeof g.name !== 'string' ||
+    !g.name ||
+    (g.slot !== 'weapon' && g.slot !== 'armor' && g.slot !== 'relic') ||
+    !isValidRarity(g.rarity) ||
+    typeof g.baseAtkFlat !== 'number' ||
+    !Number.isFinite(g.baseAtkFlat) ||
+    typeof g.corruption !== 'number' ||
+    !Number.isFinite(g.corruption) ||
+    typeof g.salvageValue !== 'number' ||
+    !Number.isFinite(g.salvageValue) ||
+    g.salvageValue < 0 ||
+    !Array.isArray(g.affixes) ||
+    !Array.isArray(g.tags)
+  ) {
+    return false;
+  }
+  for (const affix of g.affixes) {
+    if (!affix || typeof affix !== 'object' || !(affix.key in MECHANISM_AFFIX_POOL)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function createDefaultMetaStats(): MetaStats {
@@ -154,25 +184,31 @@ export function loadMetaProgression(): MetaProgression {
       const parsed = JSON.parse(raw) as Partial<MetaProgression>;
       const rawLoadout = parsed.loadout as Partial<Record<LoadoutSlot, unknown>> | undefined;
       const rawStash = Array.isArray(parsed.stash) ? parsed.stash.filter(isValidMetaGear).map(normalizeGear) : [];
+      const alreadyGrantedStarter = Boolean(parsed.starterGranted);
       const stashedStarter = rawStash.find((g) => g.id === starter.id && g.slot === 'weapon') ?? null;
       const weapon =
         rawLoadout && isValidMetaGear(rawLoadout.weapon)
           ? normalizeGear(rawLoadout.weapon)
-          : stashedStarter ?? starter;
+          : alreadyGrantedStarter
+            ? null
+            : stashedStarter ?? starter;
       const stashedStarterArmor =
         rawStash.find((g) => g.id === starterArmor.id && g.slot === 'armor') ?? null;
       const hasAnyArmorInStash = rawStash.some((g) => g.slot === 'armor');
       const armor =
         rawLoadout && isValidMetaGear(rawLoadout.armor)
           ? normalizeGear(rawLoadout.armor)
-          : stashedStarterArmor ?? (hasAnyArmorInStash ? null : starterArmor);
+          : alreadyGrantedStarter
+            ? null
+            : stashedStarterArmor ?? (hasAnyArmorInStash ? null : starterArmor);
       const relic1 = rawLoadout && isValidMetaGear(rawLoadout.relic1) ? normalizeGear(rawLoadout.relic1) : null;
       const rawRelic2 = rawLoadout && isValidMetaGear(rawLoadout.relic2) ? normalizeGear(rawLoadout.relic2) : null;
       const relic2 =
-        rawRelic2 && rawRelic2.id !== weapon.id && rawRelic2.id !== armor?.id && rawRelic2.id !== relic1?.id
+        rawRelic2 && rawRelic2.id !== weapon?.id && rawRelic2.id !== armor?.id && rawRelic2.id !== relic1?.id
           ? rawRelic2
           : null;
-      const seenGearIds = new Set<string>([weapon.id]);
+      const seenGearIds = new Set<string>();
+      if (weapon) seenGearIds.add(weapon.id);
       if (armor) seenGearIds.add(armor.id);
       if (relic1) seenGearIds.add(relic1.id);
       if (relic2) seenGearIds.add(relic2.id);
@@ -202,10 +238,10 @@ export function loadMetaProgression(): MetaProgression {
         if (rec && typeof rec === 'object') {
           bestiary[key] = {
             encountered: Boolean(rec.encountered),
-            kills: typeof rec.kills === 'number' ? rec.kills : 0,
-            dropsSoul: typeof rec.dropsSoul === 'number' ? rec.dropsSoul : 0,
-            dropsHeal: typeof rec.dropsHeal === 'number' ? rec.dropsHeal : 0,
-            dropsGear: typeof rec.dropsGear === 'number' ? rec.dropsGear : 0,
+            kills: safeNonNegInt(rec.kills, 0),
+            dropsSoul: safeNonNegInt(rec.dropsSoul, 0),
+            dropsHeal: safeNonNegInt(rec.dropsHeal, 0),
+            dropsGear: safeNonNegInt(rec.dropsGear, 0),
           };
         }
       }
@@ -215,7 +251,7 @@ export function loadMetaProgression(): MetaProgression {
       const legacySkillTree: Partial<Record<DemonSkillId, number>> = {};
       for (const def of DEMON_SKILL_TREE) {
         const val = rawSkillTree[def.id];
-        if (typeof val === 'number' && val > 0) {
+        if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
           legacySkillTree[def.id] = Math.min(def.maxLevel, Math.floor(val));
         }
       }
@@ -228,7 +264,7 @@ export function loadMetaProgression(): MetaProgression {
         const src = rawMap as Partial<Record<string, unknown>>;
         for (const node of TRI_ORIGIN_NODES) {
           const val = src[node.id];
-          if (typeof val === 'number' && val > 0) {
+          if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
             out[node.id] = Math.min(node.maxLevel, Math.floor(val));
           }
         }
@@ -265,17 +301,17 @@ export function loadMetaProgression(): MetaProgression {
         : {};
 
       return {
-        souls: typeof parsed.souls === 'number' ? parsed.souls : 0,
-        embers: (typeof parsed.embers === 'number' ? parsed.embers : 0) + legacyRefund,
-        celestialCrystals: typeof parsed.celestialCrystals === 'number' ? parsed.celestialCrystals : 0,
-        primalSouls: typeof parsed.primalSouls === 'number' ? parsed.primalSouls : 0,
-        runsCompleted: typeof parsed.runsCompleted === 'number' ? parsed.runsCompleted : 0,
-        runsAttempted: typeof parsed.runsAttempted === 'number' ? parsed.runsAttempted : 0,
-        bestFloor: typeof parsed.bestFloor === 'number' ? parsed.bestFloor : 1,
+        souls: safeNonNegInt(parsed.souls, 0),
+        embers: safeNonNegInt(parsed.embers, 0) + legacyRefund,
+        celestialCrystals: safeNonNegInt(parsed.celestialCrystals, 0),
+        primalSouls: safeNonNegInt(parsed.primalSouls, 0),
+        runsCompleted: safeNonNegInt(parsed.runsCompleted, 0),
+        runsAttempted: safeNonNegInt(parsed.runsAttempted, 0),
+        bestFloor: Math.max(1, safeNonNegInt(parsed.bestFloor, 1)),
         upgrades: {
-          vitality: parsed.upgrades?.vitality ?? 0,
-          keenEdge: parsed.upgrades?.keenEdge ?? 0,
-          swiftStep: parsed.upgrades?.swiftStep ?? 0,
+          vitality: safeNonNegInt(parsed.upgrades?.vitality, 0, 5),
+          keenEdge: safeNonNegInt(parsed.upgrades?.keenEdge, 0, 5),
+          swiftStep: safeNonNegInt(parsed.upgrades?.swiftStep, 0, 4),
         },
         unlockedForms: Array.from(
           new Set<PowerForm>([
@@ -291,7 +327,7 @@ export function loadMetaProgression(): MetaProgression {
         loadout: { weapon, armor, relic1, relic2 },
         stash,
         story: {
-          deathCount: typeof rawStory?.deathCount === 'number' ? rawStory.deathCount : 0,
+          deathCount: safeNonNegInt(rawStory?.deathCount, 0),
           lastDeathReason: lastReason,
           triggeredTier2Curse: Boolean(rawStory?.triggeredTier2Curse),
           boss1Killed: Boolean(rawStory?.boss1Killed),
@@ -306,15 +342,15 @@ export function loadMetaProgression(): MetaProgression {
           ? parsed.claimedAchievements.filter((id): id is string => typeof id === 'string')
           : [],
         stats: {
-          totalKills: typeof rawStats?.totalKills === 'number' ? rawStats.totalKills : baseStats.totalKills,
-          totalBleedBursts: typeof rawStats?.totalBleedBursts === 'number' ? rawStats.totalBleedBursts : baseStats.totalBleedBursts,
-          totalDemonUlts: typeof rawStats?.totalDemonUlts === 'number' ? rawStats.totalDemonUlts : baseStats.totalDemonUlts,
-          totalBossCounters: typeof rawStats?.totalBossCounters === 'number' ? rawStats.totalBossCounters : baseStats.totalBossCounters,
-          totalPerfectDodges: typeof rawStats?.totalPerfectDodges === 'number' ? rawStats.totalPerfectDodges : baseStats.totalPerfectDodges,
-          totalBomberFriendlyHits: typeof rawStats?.totalBomberFriendlyHits === 'number' ? rawStats.totalBomberFriendlyHits : baseStats.totalBomberFriendlyHits,
-          totalShieldBackstabs: typeof rawStats?.totalShieldBackstabs === 'number' ? rawStats.totalShieldBackstabs : baseStats.totalShieldBackstabs,
-          totalGearLooted: typeof rawStats?.totalGearLooted === 'number' ? rawStats.totalGearLooted : baseStats.totalGearLooted,
-          demonAvatarTriggered: typeof rawStats?.demonAvatarTriggered === 'number' ? rawStats.demonAvatarTriggered : baseStats.demonAvatarTriggered,
+          totalKills: safeNonNegNum(rawStats?.totalKills, baseStats.totalKills),
+          totalBleedBursts: safeNonNegNum(rawStats?.totalBleedBursts, baseStats.totalBleedBursts),
+          totalDemonUlts: safeNonNegNum(rawStats?.totalDemonUlts, baseStats.totalDemonUlts),
+          totalBossCounters: safeNonNegNum(rawStats?.totalBossCounters, baseStats.totalBossCounters),
+          totalPerfectDodges: safeNonNegNum(rawStats?.totalPerfectDodges, baseStats.totalPerfectDodges),
+          totalBomberFriendlyHits: safeNonNegNum(rawStats?.totalBomberFriendlyHits, baseStats.totalBomberFriendlyHits),
+          totalShieldBackstabs: safeNonNegNum(rawStats?.totalShieldBackstabs, baseStats.totalShieldBackstabs),
+          totalGearLooted: safeNonNegNum(rawStats?.totalGearLooted, baseStats.totalGearLooted),
+          demonAvatarTriggered: safeNonNegNum(rawStats?.demonAvatarTriggered, baseStats.demonAvatarTriggered),
           weaponsUsed: Array.from(new Set(rawWeapons)),
         },
         bestiary,
@@ -332,6 +368,7 @@ export function loadMetaProgression(): MetaProgression {
           demon: clampPresetIdx(rawIdx.demon),
           beast: clampPresetIdx(rawIdx.beast),
         },
+        starterGranted: true,
       };
     }
   } catch {
@@ -374,6 +411,7 @@ export function loadMetaProgression(): MetaProgression {
       demon: 0,
       beast: 0,
     },
+    starterGranted: true,
   };
 }
 
@@ -520,6 +558,10 @@ export class GameEngine {
     this.setupTitleShowcase();
   }
 
+  public setHudSync(onHudSync?: (snapshot: HudSnapshot) => void) {
+    this.onHudSync = onHudSync;
+  }
+
   private createFreshPlayer(): PlayerState {
     const bonusHp =
       this.meta.upgrades.vitality * 15 +
@@ -574,6 +616,8 @@ export class GameEngine {
       dodgeCooldown: 0,
       invulnTimer: 0,
       dodgeFulfilledThisDash: false,
+      dodgeShieldGrantedThisDash: false,
+      armorRendTimer: 0,
       afterimages: [],
       heavyCooldown: 0,
       skillECooldown: 0,
@@ -606,6 +650,9 @@ export class GameEngine {
       shieldTimer: initShield > 0 ? 999 : 0,
       ghostStepTimer: 0,
       ghostCritReady: false,
+      ghostCritAttackId: 0,
+      dmnS5CritReady: false,
+      dmnS5CritAttackId: 0,
       nightfallTimer: 0,
       hpDrainAccum: 0,
       dashHitEnemyIds: [],
@@ -922,9 +969,15 @@ export class GameEngine {
   }
 
   public setAttackHeld(held: boolean) {
+    const p = this.player;
+    if (this.screen !== 'PLAYING' || p.actionState === 'dead' || p.hp <= 0) {
+      this.attackHeld = false;
+      p.scytheCharging = false;
+      p.scytheChargeTime = 0;
+      return;
+    }
     this.attackHeld = held;
     if (!held) {
-      const p = this.player;
       if (p.weapon === 'scythe' && p.scytheCharging) {
         const threshold = p.demonUltTimer > 0 ? 0.2 : 0.4;
         if (p.scytheChargeTime >= threshold) {
@@ -938,15 +991,18 @@ export class GameEngine {
 
   public setScreen(screen: GameScreen) {
     this.screen = screen;
-    if (screen === 'PAUSED') {
+    if (screen !== 'PLAYING') {
       this.heldKeys.clear();
+      this.attackHeld = false;
+      this.player.scytheCharging = false;
+      this.player.scytheChargeTime = 0;
     }
     this.emitHud();
   }
 
   public toggleMute() {
     this.settings.muted = !this.settings.muted;
-    soundEngine.muted = this.settings.muted;
+    soundEngine.setMuted(this.settings.muted);
     this.emitHud();
   }
 
@@ -957,7 +1013,7 @@ export class GameEngine {
 
   public updateSettings(patch: Partial<AccessibilitySettings>) {
     this.settings = { ...this.settings, ...patch };
-    soundEngine.muted = this.settings.muted;
+    soundEngine.setMuted(this.settings.muted);
     this.emitHud();
   }
 
@@ -1405,10 +1461,20 @@ export class GameEngine {
     }
 
     if (upgradeId === 'curse_glass_edge') {
+      const baseLoss = Math.max(10, Math.round(this.player.baseMaxHpBeforeAvatar * 0.15));
+      this.player.baseMaxHpBeforeAvatar = Math.min(
+        this.player.baseMaxHpBeforeAvatar,
+        Math.max(40, this.player.baseMaxHpBeforeAvatar - baseLoss)
+      );
       const loss = Math.max(10, Math.round(this.player.maxHp * 0.15));
-      this.player.maxHp = Math.max(40, this.player.maxHp - loss);
+      const reduced = Math.max(40, this.player.maxHp - loss);
+      const nextMaxHp = Math.min(this.player.maxHp, reduced);
+      const actualLoss = this.player.maxHp - nextMaxHp;
+      this.player.maxHp = nextMaxHp;
       this.player.hp = Math.min(this.player.hp, this.player.maxHp);
-      this.addFloatingText(this.player.x, this.player.y - 34, `生命上限 -${loss}`, '#f43f5e', 9);
+      if (actualLoss > 0) {
+        this.addFloatingText(this.player.x, this.player.y - 34, `生命上限 -${actualLoss}`, '#f43f5e', 9);
+      }
     }
     if (upgradeId === 'CRS_04' || upgradeId === 'CRS_05' || upgradeId === 'CRS_06') {
       if (!this.meta.story.triggeredTier2Curse) {
@@ -1633,6 +1699,9 @@ export class GameEngine {
     }
     this.screen = 'DRAFT';
     this.heldKeys.clear();
+    this.attackHeld = false;
+    this.player.scytheCharging = false;
+    this.player.scytheChargeTime = 0;
     this.emitHud();
   }
 
@@ -1679,9 +1748,13 @@ export class GameEngine {
     // EQ_BLD_02 Thorn Heavy Plate or BLD_08 Bloodthirsty Reaper: convert overheal 100% into temporary shield
     if (overheal > 0 && (this.hasMechanism('thorn_heavy_plate') || p.upgrades.includes('BLD_08'))) {
       const cap = p.upgrades.includes('BLD_08') ? 45 : 30;
-      p.shield = Math.min(cap, p.shield + overheal);
-      p.shieldTimer = 5.0;
-      this.addFloatingText(p.x, p.y - 36, `溢出护盾 +${overheal}`, '#38bdf8', 9);
+      const effectiveCap = Math.max(p.shield, cap);
+      const added = Math.max(0, Math.min(effectiveCap, p.shield + overheal) - p.shield);
+      if (added > 0) {
+        p.shield += added;
+        p.shieldTimer = Math.max(p.shieldTimer, 5.0);
+        this.addFloatingText(p.x, p.y - 36, `溢出护盾 +${added}`, '#38bdf8', 9);
+      }
     }
   }
 
@@ -2504,18 +2577,58 @@ export class GameEngine {
 
   private executeScytheWhirlwind() {
     const p = this.player;
+    if (this.screen !== 'PLAYING' || p.actionState === 'dead' || p.hp <= 0) return;
     const spinBase = WEAPON_ATTACKS.scythe.chargeSpin;
     if (!spinBase) return;
     soundEngine.cancelHeavyCharge();
+    this.sacredJudgmentActiveHit = false;
+    this.wolfEnhancedActiveHit = false;
     const spec: AttackSpec = { ...spinBase };
+    if (p.upgrades.includes('beh_heavy_break')) {
+      spec.radius = Math.round(spec.radius * 1.22);
+      spec.recovery += 0.06;
+    }
+    if (p.upgrades.includes('curse_frenzy_heart')) {
+      spec.windup *= 0.82;
+      spec.recovery *= 0.82;
+    }
+    if (p.upgrades.includes('BLD_03') && p.hp < p.maxHp * 0.5) {
+      spec.windup *= 0.83;
+      spec.recovery *= 0.83;
+    }
+    if (p.upgrades.includes('BLD_07')) {
+      spec.windup *= 0.87;
+      spec.recovery *= 0.87;
+    }
+    if (p.upgrades.includes('CRS_03')) {
+      spec.windup *= 0.77;
+      spec.recovery *= 0.77;
+    }
     if (p.upgrades.includes('BLD_08')) {
       spec.radius = Math.round(spec.radius * 1.25);
     }
-    if (p.demonAvatarActive) spec.radius = Math.round(spec.radius * 1.3);
+    if (p.contractCurse?.key === 'frenzy_pact') {
+      const spdScale = p.contractCurse.devoured ? 0.72 : 0.83;
+      spec.windup *= spdScale;
+      spec.recovery *= spdScale;
+    }
+    if (p.demonAvatarActive) {
+      spec.windup *= 0.88;
+      spec.recovery *= 0.88;
+      spec.radius = Math.round(spec.radius * 1.3);
+    }
     if (p.demonUltTimer > 0) {
       spec.windup *= 0.77;
       spec.recovery *= 0.77;
       spec.radius = Math.round(spec.radius * 1.25);
+    }
+    if (p.upgrades.includes('BLD_06')) {
+      const hpCost = Math.max(1, Math.floor(p.hp * 0.1));
+      if (p.hp > hpCost) {
+        p.hp -= hpCost;
+        this.addFloatingText(p.x, p.y - 24, `-${hpCost} 猩红献祭`, '#ef4444', 9);
+      }
+      spec.radius = Math.round(spec.radius * 1.5);
     }
     // SHD_07 Death Waltz: releasing charge grants an invulnerable forward dash!
     if (p.upgrades.includes('SHD_07')) {
@@ -2771,15 +2884,17 @@ export class GameEngine {
         ? 0
         : 0.24 + (this.getAltarLevel('BST_H5') > 0 ? 0.06 : 0);
       p.dodgeFulfilledThisDash = false;
+      p.dodgeShieldGrantedThisDash = false;
+      p.armorRendTimer = 1.2;
       p.dashHitEnemyIds = [];
       p.comboStep = 0;
       p.currentAttack = null;
       p.bufferedAction = null;
       p.isDashStrike = false;
 
-      // DMN_S5 暗影分身: dodge primes shadow crit ready
+      // DMN_S5 暗影分身: dodge primes shadow crit damage bonus (separate from SHD_01)
       if (this.getAltarLevel('DMN_S5') > 0) {
-        p.ghostCritReady = true;
+        p.dmnS5CritReady = true;
       }
       // SHD_01 Ghost Step: +30% move speed for 2s & next basic attack +40% crit
       if (p.upgrades.includes('SHD_01')) {
@@ -2820,7 +2935,7 @@ export class GameEngine {
 
       soundEngine.playDodge();
       this.spawnBurst(p.x, p.y, '#cbd5e1', 7, 55);
-      this.checkSacredOathDodgeFulfillment();
+      this.checkSacredOathDodgeFulfillment(false);
       this.triggerDodgeMechanisms();
       this.triggerAbyssEchoWave();
       return;
@@ -2829,12 +2944,15 @@ export class GameEngine {
     // Attack execution (mutually exclusive with dodge)
     const triggeredDashStrike = step === 'L1' && p.isDashStrike;
     p.isDashStrike = false;
+    const activeComboDef = WEAPON_ATTACKS[p.weapon].combo;
+    const isBasicCombo = step !== 'HEAVY' && step !== 'SKILL_E';
+    const isComboFinisher =
+      isBasicCombo && step === activeComboDef[activeComboDef.length - 1].step;
     let spec: AttackSpec;
     if (step === 'HEAVY' || step === 'SKILL_E') {
       spec = { ...FORM_ATTACKS[p.form][step] };
     } else {
-      const combo = WEAPON_ATTACKS[p.weapon].combo;
-      const found = combo.find((c) => c.step === step) ?? combo[0];
+      const found = activeComboDef.find((c) => c.step === step) ?? activeComboDef[0];
       spec = { ...found };
     }
 
@@ -2845,18 +2963,18 @@ export class GameEngine {
       this.addFloatingText(p.x, p.y - 20, '冲刺斩!', '#e2e8f0', 9);
     }
 
-    // Sacred Oath Judgment Blade replacement
+    // Sacred Oath Judgment Blade replacement (works on any basic combo step for all weapons)
     this.sacredJudgmentActiveHit = false;
     this.wolfEnhancedActiveHit = false;
-    if (p.form === 'sacred' && p.oathState === 'judgment' && (step === 'L1' || step === 'L2' || step === 'L3')) {
+    if (p.form === 'sacred' && p.oathState === 'judgment' && isBasicCombo) {
       spec = { ...SACRED_JUDGMENT_ATTACK };
       this.sacredJudgmentActiveHit = true;
       p.oathState = 'waiting';
       p.oathTimer = 0;
     }
 
-    // Wolf King Enhanced L3 (Hunting Instinct 4 stacks)
-    if (p.form === 'wolf' && p.enhancedReady && (step === 'L3' || step === 'HEAVY')) {
+    // Wolf King Enhanced Finisher (Hunting Instinct 4 stacks — works on L2 scythe, L3 dagger, L5 claws, or HEAVY)
+    if (p.form === 'wolf' && p.enhancedReady && (isComboFinisher || step === 'HEAVY')) {
       spec = {
         ...spec,
         name: '强化撕裂 · 狼王双爪',
@@ -2875,7 +2993,7 @@ export class GameEngine {
     }
 
     // Behavior Rewrite: Heavy Break (沉重破击)
-    if (p.upgrades.includes('beh_heavy_break') && (step === 'L3' || step === 'HEAVY')) {
+    if (p.upgrades.includes('beh_heavy_break') && (isComboFinisher || step === 'HEAVY')) {
       spec.radius = Math.round(spec.radius * 1.22);
       spec.recovery += 0.06;
     }
@@ -2934,7 +3052,7 @@ export class GameEngine {
     }
 
     // Blood Pact Relic tradeoff (handled cleanly inside Layer 3 Demon Risk Multiplier)
-    if (p.upgrades.includes('beh_blood_pact') && (step === 'L3' || step === 'HEAVY')) {
+    if (p.upgrades.includes('beh_blood_pact') && (isComboFinisher || step === 'HEAVY')) {
       if (p.hp > 15) {
         p.hp -= 4;
         this.addFloatingText(p.x, p.y - 16, '-4 血契', '#ef4444', 9);
@@ -2955,10 +3073,7 @@ export class GameEngine {
     }
 
     // SHD_08 Thousand Shadow Chain: finishing full basic combo fires a homing shadow blade (0.6x)
-    const activeComboDef = WEAPON_ATTACKS[p.weapon].combo;
-    const isFinisherLaunch =
-      step !== 'HEAVY' && step !== 'SKILL_E' && step === activeComboDef[activeComboDef.length - 1].step;
-    if (isFinisherLaunch && p.upgrades.includes('SHD_08')) {
+    if (isComboFinisher && p.upgrades.includes('SHD_08')) {
       const aim = this.getAimAngle();
       this.projectiles.push({
         id: this.nextAttackId++,
@@ -2979,7 +3094,7 @@ export class GameEngine {
     }
 
     // SHD_06 Nightfall: basic attacks launch guaranteed-crit shadow wave projectile
-    if (p.nightfallTimer > 0 && step !== 'HEAVY' && step !== 'SKILL_E') {
+    if (p.nightfallTimer > 0 && isBasicCombo) {
       const aim = this.getAimAngle();
       const waveDmg = Math.round(spec.damage * 0.8 * this.getBlessingPowerMult() * 1.5);
       this.projectiles.push({
@@ -3013,42 +3128,57 @@ export class GameEngine {
       soundEngine.playHeavyCharge(spec.windup, p.form, p.demonUltTimer > 0);
     }
 
-    if (p.form === 'demon' && (step === 'L3' || step === 'HEAVY')) {
+    if (p.form === 'demon' && (isComboFinisher || step === 'HEAVY')) {
       p.pactDebtTimer = spec.windup + spec.active + spec.recovery;
     }
   }
 
-  private checkSacredOathDodgeFulfillment() {
-    if (this.player.form !== 'sacred' || this.player.dodgeFulfilledThisDash) return;
+  private checkSacredOathDodgeFulfillment(isRealHitDodge = false) {
     const p = this.player;
-    for (const e of this.enemies) {
-      if (e.state === 'dead') continue;
-      if (e.state === 'windup' || e.state === 'attack') {
-        const dist = Math.hypot(e.x - p.x, e.y - p.y);
-        if (dist < 145) {
-          p.dodgeFulfilledThisDash = true;
-          p.oathState = 'judgment';
-          const bonusWin =
-            (p.upgrades.includes('beh_oath_echo') ? 3.6 : SACRED_JUDGMENT_WINDOW) +
-            this.getAltarLevel('DIV_J3') * 0.5;
-          p.oathTimer = bonusWin;
-          const divA4Shield = this.getAltarLevel('DIV_A4') * 12;
-          if (divA4Shield > 0) {
-            p.shield += divA4Shield;
-            p.shieldTimer = Math.max(p.shieldTimer, 10);
-            this.addFloatingText(p.x, p.y - 38, `圣盾 +${divA4Shield}`, '#D8B86B', 9);
-          }
-          const divO3Heal = this.getAltarLevel('DIV_O3') * 4;
-          if (divO3Heal > 0) {
-            this.healPlayer(divO3Heal);
-            this.addFloatingText(p.x, p.y - 50, `誓约回血 +${divO3Heal}`, '#fde047', 9);
-          }
-          soundEngine.playOathFulfilled();
-          this.spawnBurst(p.x, p.y, '#D8B86B', 16, 85);
-          this.addFloatingText(p.x, p.y - 24, '誓约履行 · 审判就绪', '#fde047', 11, true);
-          break;
+    // DIV_A4 圣盾反击: works across all forms on genuine perfect dodges, once per dash and capped
+    if (isRealHitDodge && !p.dodgeShieldGrantedThisDash) {
+      const divA4Shield = this.getAltarLevel('DIV_A4') * 12;
+      if (divA4Shield > 0) {
+        p.dodgeShieldGrantedThisDash = true;
+        const shieldCap = Math.max(p.shield, Math.round(p.maxHp * 0.6));
+        const added = Math.max(0, Math.min(shieldCap, p.shield + divA4Shield) - p.shield);
+        if (added > 0) {
+          p.shield += added;
+          p.shieldTimer = Math.max(p.shieldTimer, 10);
+          this.addFloatingText(p.x, p.y - 38, `圣盾 +${added}`, '#D8B86B', 9);
         }
       }
+    }
+
+    if (p.form !== 'sacred' || p.dodgeFulfilledThisDash) return;
+    let fulfilled = isRealHitDodge;
+    if (!fulfilled) {
+      for (const e of this.enemies) {
+        if (e.state === 'dead') continue;
+        if (e.state === 'windup' || e.state === 'attack') {
+          const dist = Math.hypot(e.x - p.x, e.y - p.y);
+          if (dist < 145) {
+            fulfilled = true;
+            break;
+          }
+        }
+      }
+    }
+    if (fulfilled) {
+      p.dodgeFulfilledThisDash = true;
+      p.oathState = 'judgment';
+      const bonusWin =
+        (p.upgrades.includes('beh_oath_echo') ? 3.6 : SACRED_JUDGMENT_WINDOW) +
+        this.getAltarLevel('DIV_J3') * 0.5;
+      p.oathTimer = bonusWin;
+      const divO3Heal = this.getAltarLevel('DIV_O3') * 4;
+      if (divO3Heal > 0) {
+        this.healPlayer(divO3Heal);
+        this.addFloatingText(p.x, p.y - 50, `誓约回血 +${divO3Heal}`, '#fde047', 9);
+      }
+      soundEngine.playOathFulfilled();
+      this.spawnBurst(p.x, p.y, '#D8B86B', 16, 85);
+      this.addFloatingText(p.x, p.y - 24, '誓约履行 · 审判就绪', '#fde047', 11, true);
     }
   }
 
@@ -3203,6 +3333,7 @@ export class GameEngine {
       }
     }
     if (p.dodgeCooldown > 0) p.dodgeCooldown = Math.max(0, p.dodgeCooldown - dt);
+    if (p.armorRendTimer > 0) p.armorRendTimer = Math.max(0, p.armorRendTimer - dt);
     if (p.heavyCooldown > 0) p.heavyCooldown = Math.max(0, p.heavyCooldown - dt);
     if (p.skillECooldown > 0) p.skillECooldown = Math.max(0, p.skillECooldown - dt);
     if (p.switchCooldown > 0) p.switchCooldown = Math.max(0, p.switchCooldown - dt);
@@ -3612,7 +3743,7 @@ export class GameEngine {
       const bounds = getEffectiveBaseRollBounds(g);
       if (bounds.type === 'atk_add') {
         gearAtkAdd += bounds.current / 100;
-      } else {
+      } else if (bounds.type === 'crit_rate_add') {
         gearCritRateAdd += bounds.current / 100;
       }
     }
@@ -3666,9 +3797,20 @@ export class GameEngine {
       this.getAltarLevel('DIV_J2') * 0.12 +
       this.getAltarLevel('DMN_W4') * 0.1 +
       this.getAltarLevel('BST_C4') * 0.12;
-    if (p.ghostCritReady) {
-      p.ghostCritReady = false;
-      innerCritRate += 0.4 * blessingMult;
+    if (p.ghostCritReady || p.ghostCritAttackId === p.currentAttackId) {
+      if (p.ghostCritReady) {
+        p.ghostCritReady = false;
+        p.ghostCritAttackId = p.currentAttackId;
+      }
+      if (p.upgrades.includes('SHD_01')) {
+        innerCritRate += 0.4 * blessingMult;
+      }
+    }
+    if (p.dmnS5CritReady || p.dmnS5CritAttackId === p.currentAttackId) {
+      if (p.dmnS5CritReady) {
+        p.dmnS5CritReady = false;
+        p.dmnS5CritAttackId = p.currentAttackId;
+      }
       if (this.getAltarLevel('DMN_S5') > 0) {
         innerCritDmg += 0.3;
       }
@@ -3730,17 +3872,18 @@ export class GameEngine {
     if (p.upgrades.includes('CRS_04')) curseCritDmg += 1.0;
     if (p.upgrades.includes('curse_glass_edge')) curseCritDmg += 0.4;
 
-    // Directional shield check for Iron Shield Knight (front 120° blocks 75%, rear 120° triggers 150% backstab crit!)
+    // Directional shield check for Iron Shield Knight (front 120° blocks 75%, rear 120° triggers backstab crit!)
     const hitFromEnemyAngle = Math.atan2(p.y - enemy.y, p.x - enemy.x);
     const shieldDiff = Math.abs(angleDiff(hitFromEnemyAngle, enemy.facing));
     const isShieldBlocked = enemy.kind === 'iron_shield' && shieldDiff <= Math.PI / 3;
     const isShieldBackstab = enemy.kind === 'iron_shield' && shieldDiff >= (2 * Math.PI) / 3;
+    const isArmorRendActive = p.upgrades.includes('relic_armor_rend') && p.armorRendTimer > 0 && p.comboStep <= 1;
 
     const forceCrit =
       !isShieldBlocked &&
       (isShieldBackstab ||
         (p.upgrades.includes('beh_flank_hunt') && isFlankOrBack) ||
-        (p.upgrades.includes('relic_armor_rend') && p.dodgeCooldown > 0.05 && p.comboStep <= 1) ||
+        isArmorRendActive ||
         (p.form === 'wolf' && p.upgrades.includes('beh_instinct_grace') && atk.name.includes('强化撕裂')));
 
     const finalCritRate = isShieldBlocked
@@ -3754,12 +3897,12 @@ export class GameEngine {
       this.spawnBurst(enemy.x + Math.cos(enemy.facing) * 12, enemy.y + Math.sin(enemy.facing) * 8, '#cbd5e1', 9, 95);
       this.addFloatingText(enemy.x, enemy.y - enemy.radius - 16, '格挡', '#CBD5E1', 10, false);
     } else if (isCrit) {
-      let finalCritDmg = isShieldBackstab ? 1.5 : 1.5 + innerCritDmg + curseCritDmg;
+      let finalCritDmg = 1.5 + innerCritDmg + curseCritDmg;
       if (isShieldBackstab) {
         this.addFloatingText(enemy.x, enemy.y - enemy.radius - 18, '背刺!', '#fde047', 11, true);
         this.recordStat('totalShieldBackstabs', 1);
       }
-      if (p.upgrades.includes('relic_armor_rend') && p.dodgeCooldown > 0.05 && p.comboStep <= 1) {
+      if (isArmorRendActive) {
         finalCritDmg += 0.2;
       }
       if (synergies.some((s) => s.id === 'syn_dual_edge')) finalCritDmg += 0.2;
@@ -3804,10 +3947,11 @@ export class GameEngine {
 
     // Weapon finisher step check for L3/BLD_04/serrated_blood_blade triggers
     const comboDef = WEAPON_ATTACKS[p.weapon].combo;
-    const isWeaponFinisher = atk.step === comboDef[comboDef.length - 1].step;
+    const isBasicAttack = atk.step !== 'HEAVY' && atk.step !== 'SKILL_E';
+    const isWeaponFinisher = isBasicAttack && atk.step === comboDef[comboDef.length - 1].step;
 
-    // BLD_01 Rending Blade (OnHit +1 bleed stack) & EQ_BLD_01 serrated_blood_blade (Finisher +2 stacks)
-    if (p.upgrades.includes('BLD_01')) {
+    // BLD_01 Rending Blade (OnHit +1 bleed stack on basic attacks) & EQ_BLD_01 serrated_blood_blade (Finisher +2 stacks)
+    if (isBasicAttack && p.upgrades.includes('BLD_01')) {
       this.applyBleedToEnemy(enemy, 1);
     }
     // BLD_07 Blood Claw Frenzy: consecutive hits stack bleed vulnerability (+8%/stack, max 5)
@@ -3825,6 +3969,7 @@ export class GameEngine {
       enemy.elements.bleedStacks = 0;
       enemy.elements.bleedTimer = 0;
       enemy.elements.bleedTickAccum = 0;
+      enemy.elements.blood = 0;
       this.triggerTimedShake(10, 0.15);
       this.spawnBurst(enemy.x, enemy.y, '#ef4444', 22, 165);
       this.spawnBurst(enemy.x, enemy.y, '#fef08a', 10, 120);
@@ -3900,7 +4045,7 @@ export class GameEngine {
     if (p.demonUltTimer > 0) {
       this.healPlayer(2);
     } else {
-      this.addDemonGauge((atk.isHeavy || atk.step === 'L3' ? 13 : 7) + (isCrit ? 5 : 0));
+      this.addDemonGauge((atk.isHeavy || isWeaponFinisher ? 13 : 7) + (isCrit ? 5 : 0));
     }
 
     const finalDamage = Math.max(1, Math.round(dmg));
@@ -4405,13 +4550,16 @@ export class GameEngine {
   }
 
   private applyElementToEnemy(enemy: EnemyEntity, element: ElementType) {
-    if (enemy.state === 'dead') return;
+    if (enemy.state === 'dead' || enemy.hp <= 0 || enemy.bossInvuln) return;
     const el = enemy.elements;
     el[element] = Math.min(3, el[element] + 1);
     if (element === 'fire') el.burnTimer = 3.2;
     if (element === 'ice') el.chillTimer = 3.0;
     if (element === 'lightning') el.shockTimer = 2.6;
-    if (element === 'blood') el.bleedTimer = 3.5;
+    if (element === 'blood') {
+      this.applyBleedToEnemy(enemy, 1);
+      el.bleedTimer = Math.max(el.bleedTimer, 3.5);
+    }
     if (element === 'shadow') el.shadowTimer = 4.0;
 
     if (el.reactionCooldown > 0) return;
@@ -4479,6 +4627,14 @@ export class GameEngine {
 
     if (
       triggerReaction('ice', 'shadow', '寒影禁锢!', '#a855f7', () => {
+        if (
+          enemy.bossInvuln ||
+          enemy.bossStealth ||
+          enemy.currentMove === 'phase_shift' ||
+          (enemy.currentMove === 'p2_shadow_backstab' && (enemy.bossSubStep ?? 0) === 0)
+        ) {
+          return;
+        }
         enemy.state = 'stagger';
         enemy.stateTimer = enemy.isBoss ? 0.6 : 1.3; // Boss control downgrade (GDD 7.2)
         enemy.activeTelegraph = null;
@@ -4587,6 +4743,10 @@ export class GameEngine {
         if (Math.floor(el.burnTimer * 2) < prev) {
           this.damageEnemy(e, 4, 0, 0, false, false, 0, 'burn');
         }
+        if (el.burnTimer <= 0) {
+          el.burnTimer = 0;
+          el.fire = 0;
+        }
       }
       if (el.bleedTimer > 0) {
         const tickInterval = this.hasMechanism('crimson_heart_pendant') ? 0.66 : 1.0;
@@ -4606,16 +4766,36 @@ export class GameEngine {
           this.damageEnemy(e, dotDmg, 0, 0, false, dotCrit, 0, 'bleed');
         }
         if (el.bleedTimer <= 0) {
+          el.bleedTimer = 0;
           el.bleedStacks = 0;
           el.bleedTickAccum = 0;
           el.bleedVulnStacks = 0;
+          el.blood = 0;
         }
       }
-      if (el.chillTimer > 0) el.chillTimer -= dt;
-      if (el.shockTimer > 0) el.shockTimer -= dt;
-      if (el.shadowTimer > 0) el.shadowTimer -= dt;
-      if (el.shadowSlowTimer > 0) el.shadowSlowTimer -= dt;
-      if (el.shadowVulnTimer > 0) el.shadowVulnTimer -= dt;
+      if (el.chillTimer > 0) {
+        el.chillTimer -= dt;
+        if (el.chillTimer <= 0) {
+          el.chillTimer = 0;
+          el.ice = 0;
+        }
+      }
+      if (el.shockTimer > 0) {
+        el.shockTimer -= dt;
+        if (el.shockTimer <= 0) {
+          el.shockTimer = 0;
+          el.lightning = 0;
+        }
+      }
+      if (el.shadowTimer > 0) {
+        el.shadowTimer -= dt;
+        if (el.shadowTimer <= 0) {
+          el.shadowTimer = 0;
+          el.shadow = 0;
+        }
+      }
+      if (el.shadowSlowTimer > 0) el.shadowSlowTimer = Math.max(0, el.shadowSlowTimer - dt);
+      if (el.shadowVulnTimer > 0) el.shadowVulnTimer = Math.max(0, el.shadowVulnTimer - dt);
 
       if (e.hp <= 0) continue;
       if (e.bossChainTimer && e.bossChainTimer > 0) {
@@ -5305,7 +5485,7 @@ export class GameEngine {
       this.spawnBurst(e.x, e.y, '#e11d48', 32, 185);
       if (Math.hypot(p.x - e.x, p.y - e.y) <= 105 + p.radius * 0.7) {
         if (p.invulnTimer > 0) {
-          this.checkSacredOathDodgeFulfillment();
+          this.checkSacredOathDodgeFulfillment(true);
           this.recordStat('totalPerfectDodges', 1);
           this.addFloatingText(p.x, p.y - 24, '极限闪避!', '#bae6fd', 10, true);
         } else {
@@ -5370,7 +5550,7 @@ export class GameEngine {
       const p = this.player;
       if (Math.hypot(p.x - ex, p.y - ey) <= blastR + p.radius * 0.7) {
         if (p.invulnTimer > 0) {
-          this.checkSacredOathDodgeFulfillment();
+          this.checkSacredOathDodgeFulfillment(true);
           this.recordStat('totalPerfectDodges', 1);
           this.addFloatingText(p.x + 22, p.y - 36, '极限闪避!', '#bae6fd', 10, true);
         } else {
@@ -5409,6 +5589,8 @@ export class GameEngine {
         hitId: this.nextAttackId++,
         sourceName: `${e.name} · 魔箭`,
       });
+      e.activeTelegraph = null;
+      e.attackDealtDamage = true;
       soundEngine.playSwing(false, 'human');
     } else if (e.currentMove === 'curse_circle' && e.activeTelegraph) {
       this.spawnBurst(e.activeTelegraph.x, e.activeTelegraph.y, '#a855f7', 16, 95);
@@ -5441,7 +5623,7 @@ export class GameEngine {
 
     // Exact Dodge I-frame check!
     if (p.invulnTimer > 0) {
-      this.checkSacredOathDodgeFulfillment();
+      this.checkSacredOathDodgeFulfillment(true);
       this.recordStat('totalPerfectDodges', 1);
       this.addFloatingText(p.x + 22, p.y - 36, '完美闪避', '#bae6fd', 10);
       e.attackDealtDamage = true;
@@ -5580,11 +5762,11 @@ export class GameEngine {
       this.triggerHitstop(0.045, 0);
     }
 
-    // BLD_05 Blood Debt (OnDamaged): apply 3 bleed stacks nearby & gain 15 shield (3s)
-    if (p.upgrades.includes('BLD_05')) {
+    // BLD_05 Blood Debt (OnDamaged): apply 3 bleed stacks nearby & gain 15 shield (3s) if still alive
+    if (p.hp > 0 && p.upgrades.includes('BLD_05')) {
       const shieldAmt = Math.round(15 * this.getBlessingPowerMult());
       p.shield = Math.max(p.shield, shieldAmt);
-      p.shieldTimer = 3.0;
+      p.shieldTimer = Math.max(p.shieldTimer, 3.0);
       for (const e of this.enemies) {
         if (e.state !== 'dead' && Math.hypot(e.x - p.x, e.y - p.y) <= 86 + e.radius) {
           this.applyBleedToEnemy(e, 3);
@@ -5618,6 +5800,9 @@ export class GameEngine {
         return;
       }
       soundEngine.cancelHeavyCharge();
+      this.attackHeld = false;
+      p.scytheCharging = false;
+      p.scytheChargeTime = 0;
       p.demonUltTimer = 0;
       p.actionState = 'dead';
       p.actionDuration = 1.65;
@@ -5738,7 +5923,7 @@ export class GameEngine {
         }
       } else if (Math.hypot(proj.x - p.x, proj.y - p.y) < proj.radius + p.radius) {
         if (p.invulnTimer > 0) {
-          this.checkSacredOathDodgeFulfillment();
+          this.checkSacredOathDodgeFulfillment(true);
           this.recordStat('totalPerfectDodges', 1);
           this.addFloatingText(p.x + 24, p.y - 38, '闪避箭矢', '#bae6fd', 10);
         } else {
@@ -5750,6 +5935,7 @@ export class GameEngine {
   }
 
   private checkRoomClearAndPortals(dt: number) {
+    if (this.player.hp <= 0 || this.player.actionState === 'dead') return;
     const def = DUNGEON_ROOMS[this.roomIndex];
     const alive = this.enemies.some((e) => e.state !== 'dead');
 
@@ -5776,15 +5962,7 @@ export class GameEngine {
         }
       }
       if (this.roomIndex === DUNGEON_ROOMS.length - 1) {
-        // Final Boss Defeated -> Victory! Award all 3 independent altar resources
-        const abyssDepth = this.getAbyssDepth();
-        this.meta.runsCompleted += 1;
-        const victorySouls = Math.round(50 * (1 + abyssDepth * 0.15));
-        this.meta.souls += victorySouls;
-        this.player.soulsEarned += victorySouls;
-        this.awardOriginResources(50, this.player.form);
-        this.checkAchievements();
-        saveMetaProgression(this.meta);
+        // Wait briefly before transitioning to VICTORY; rewards are granted only if player remains alive
         this.draftWaitTimer = 1.5;
       } else {
         // Spawn both room-clear rewards & immediately open the northern portal
@@ -5801,9 +5979,21 @@ export class GameEngine {
       this.draftWaitTimer -= dt;
       if (this.draftWaitTimer <= 0) {
         this.draftPrompted = true;
+        // Final Boss Defeated -> Victory! Award all 3 independent altar resources
+        const abyssDepth = this.getAbyssDepth();
+        this.meta.runsCompleted += 1;
+        const victorySouls = Math.round(50 * (1 + abyssDepth * 0.15));
+        this.meta.souls += victorySouls;
+        this.player.soulsEarned += victorySouls;
+        this.awardOriginResources(50, this.player.form);
+        this.checkAchievements();
+        saveMetaProgression(this.meta);
         this.finalizeLockboxExtraction(true);
         this.screen = 'VICTORY';
         this.heldKeys.clear();
+        this.attackHeld = false;
+        this.player.scytheCharging = false;
+        this.player.scytheChargeTime = 0;
         this.emitHud();
       }
     }

@@ -5,14 +5,16 @@ import { renderGame } from '../game/renderer';
 
 interface GameCanvasProps {
   engineRef: React.MutableRefObject<GameEngine | null>;
+  paused?: boolean;
 }
 
 const RENDER_SCALE = 2; // 1280x720 HD-2D render target over 640x360 logical combat plane
 
-export const GameCanvas: React.FC<GameCanvasProps> = ({ engineRef }) => {
+export const GameCanvas: React.FC<GameCanvasProps> = ({ engineRef, paused = false }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
+    if (paused) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -22,7 +24,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ engineRef }) => {
     let lastTime = performance.now();
 
     const tick = (now: number) => {
-      const rawDt = (now - lastTime) / 1000;
+      const rawDt = Math.max(0, (now - lastTime) / 1000);
       lastTime = now;
 
       const engine = engineRef.current;
@@ -36,7 +38,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ engineRef }) => {
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [engineRef]);
+  }, [engineRef, paused]);
 
   const updateMousePos = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -45,8 +47,24 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ engineRef }) => {
     const rect = canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
 
-    engine.mouseX = ((e.clientX - rect.left) / rect.width) * LOGICAL_WIDTH;
-    engine.mouseY = ((e.clientY - rect.top) / rect.height) * LOGICAL_HEIGHT;
+    const targetAspect = LOGICAL_WIDTH / LOGICAL_HEIGHT;
+    const rectAspect = rect.width / rect.height;
+    let drawWidth = rect.width;
+    let drawHeight = rect.height;
+    let offsetX = 0;
+    let offsetY = 0;
+    if (rectAspect > targetAspect) {
+      drawWidth = rect.height * targetAspect;
+      offsetX = (rect.width - drawWidth) / 2;
+    } else if (rectAspect < targetAspect) {
+      drawHeight = rect.width / targetAspect;
+      offsetY = (rect.height - drawHeight) / 2;
+    }
+
+    const normX = Math.max(0, Math.min(1, (e.clientX - rect.left - offsetX) / drawWidth));
+    const normY = Math.max(0, Math.min(1, (e.clientY - rect.top - offsetY) / drawHeight));
+    engine.mouseX = normX * LOGICAL_WIDTH;
+    engine.mouseY = normY * LOGICAL_HEIGHT;
     engine.hasMouseMoved = true;
   };
 
@@ -88,7 +106,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ engineRef }) => {
         onMouseMove={updateMousePos}
         onMouseDown={handleMouseDown}
         onContextMenu={(e) => e.preventDefault()}
-        className="w-full h-full object-contain max-w-full max-h-full aspect-video cursor-crosshair"
+        className="w-[min(100vw,calc(100vh*16/9))] h-[min(100vh,calc(100vw*9/16))] block cursor-crosshair"
       />
     </div>
   );

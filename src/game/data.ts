@@ -1011,14 +1011,13 @@ export const UPGRADE_POOL: UpgradeDef[] = [
   {
     id: 'BLD_01',
     name: '撕裂之刃',
-    category: 'element',
-    element: 'blood',
+    category: 'behavior',
     rarity: 'common',
     compatibleForms: 'all',
     tags: ['blood'],
-    summary: '普攻附带流血（4/秒，持续 3 秒，上限 5 层）。',
+    summary: '普攻附带流血（6/秒，持续 3 秒，上限 5 层）。',
     condition: '命中触发 (OnHit)',
-    params: { dot_dmg: 4, duration: 3, max_stack: 5 },
+    params: { dot_dmg: 6, duration: 3, max_stack: 5 },
   },
   {
     id: 'BLD_02',
@@ -1049,8 +1048,8 @@ export const UPGRADE_POOL: UpgradeDef[] = [
     rarity: 'rare',
     compatibleForms: 'all',
     tags: ['blood'],
-    summary: '第三段普攻引爆敌人身上的流血，造成 2.0 倍范围伤害。',
-    condition: '三连终段 (OnCombo3)',
+    summary: '终结段普攻引爆敌人身上的流血，造成 2.0 倍范围伤害。',
+    condition: '连段终结 (OnComboFinisher)',
     params: { burst_mult: 2.0, radius: 2.5 },
   },
   {
@@ -1101,8 +1100,7 @@ export const UPGRADE_POOL: UpgradeDef[] = [
   {
     id: 'SHD_03',
     name: '暗影淬毒',
-    category: 'element',
-    element: 'shadow',
+    category: 'behavior',
     rarity: 'common',
     compatibleForms: 'all',
     tags: ['shadow', 'crit'],

@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  typecheck-and-build:
+    name: Typecheck & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          set -o pipefail
+          if ! npm install --no-audit --no-fund --legacy-peer-deps 2>&1 | tee /tmp/ci-install.log; then
+            tail -n 25 /tmp/ci-install.log | while IFS= read -r line; do
+              echo "::error title=npm install::$line"
+            done
+            exit 1
+          fi
+
+      - name: TypeScript typecheck
+        shell: bash
+        run: |
+          set -o pipefail
+          if ! npm run lint 2>&1 | tee /tmp/ci-lint.log; then
+            head -n 30 /tmp/ci-lint.log | while IFS= read -r line; do
+              echo "::error title=tsc::$line"
+            done
+            exit 1
+          fi
+
+      - name: Vite production build
+        shell: bash
+        run: |
+          set -o pipefail
+          if ! npm run build 2>&1 | tee /tmp/ci-build.log; then
+            tail -n 25 /tmp/ci-build.log | while IFS= read -r line; do
+              echo "::error title=vite build::$line"
+            done
+            exit 1
+          fi
