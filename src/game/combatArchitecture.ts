@@ -27,6 +27,7 @@ export interface CombatActorHandle {
   facing: Vec2;
   corruption: number;
   addBonusDamage: (multiplierDelta: number, reason: string) => void;
+  removeBonusDamage?: (reason: string) => void;
   addShield: (amount: number) => void;
   reduceSkillCooldowns: (seconds: number) => void;
   triggerShockwave: (origin: Vec2, radius: number, damage: number, color: string) => void;
@@ -38,6 +39,7 @@ export interface ActionExecutionContext {
   comboStep?: number;
   direction: Vec2;
   targetPosition?: Vec2;
+  bus?: CombatEventBus;
 }
 
 export interface CombatActionResource {
@@ -67,21 +69,26 @@ function createAction(def: Omit<CombatActionResource, 'execute'> & {
     screenShakeIntensity: def.screenShakeIntensity,
     baseDamageMultiplier: def.baseDamageMultiplier,
     execute(actor, context) {
-      if (action.hitstopDuration > 0) actor.triggerHitstop(action.hitstopDuration);
-      if (action.screenShakeIntensity > 0) actor.triggerScreenShake(action.screenShakeIntensity);
+      const bus = context.bus ?? combatEvents;
 
       if (action.slot === 'light') {
-        combatEvents.emit('attack_combo_step', {
+        bus.emit('attack_combo_step', {
           stepIndex: context.comboStep ?? 0,
           origin: actor.position,
           direction: context.direction,
         });
+      } else if (action.slot === 'heavy') {
+        bus.emit('heavy_attack', {
+          actionResource: action,
+          origin: actor.position,
+          direction: context.direction,
+        });
       } else if (action.slot === 'skill') {
-        combatEvents.emit('skill_cast', { skillResource: action });
+        bus.emit('skill_cast', { skillResource: action });
       } else if (action.slot === 'dodge') {
-        combatEvents.emit('dodge_started', { direction: context.direction });
+        bus.emit('dodge_started', { direction: context.direction });
       } else if (action.slot === 'ultimate') {
-        combatEvents.emit('ultimate_started', { origin: actor.position });
+        bus.emit('ultimate_started', { origin: actor.position });
       }
 
       def.onExecute?.(actor, context, action);
@@ -260,6 +267,7 @@ export function getOriginActionLoadout(origin: OriginId): OriginActionLoadout {
 
 export interface CombatEventMap {
   attack_combo_step: { stepIndex: number; origin: Vec2; direction: Vec2 };
+  heavy_attack: { actionResource: CombatActionResource; origin: Vec2; direction: Vec2 };
   attack_hit: { targetId: string; damageInfo: DamageContext };
   enemy_killed: { targetId: string; position: Vec2; isMarked: boolean };
   skill_cast: { skillResource: CombatActionResource };
@@ -287,13 +295,18 @@ export class CombatEventBus {
   }
 
   off<K extends keyof CombatEventMap>(event: K, handler: EventHandler<K>): void {
-    this.listeners.get(event)?.delete(handler as (payload: never) => void);
+    const set = this.listeners.get(event);
+    if (!set) return;
+    set.delete(handler as (payload: never) => void);
+    if (set.size === 0) {
+      this.listeners.delete(event);
+    }
   }
 
   emit<K extends keyof CombatEventMap>(event: K, payload: CombatEventMap[K]): void {
     const set = this.listeners.get(event);
     if (!set || set.size === 0) return;
-    for (const fn of set) {
+    for (const fn of Array.from(set)) {
       (fn as EventHandler<K>)(payload);
     }
   }
@@ -356,12 +369,25 @@ export class ChariotTarotEffect extends TarotEffectBase {
 export class StrengthTarotEffect extends TarotEffectBase {
   readonly tarotId = 'TAROT_STRENGTH';
   readonly tarotName = '力量';
+  private static readonly MAX_STACKS = 5;
+  private stacks = 0;
+
   protected bindEvents(bus: CombatEventBus): void {
+    this.stacks = 0;
     this.listen(bus, 'attack_hit', ({ damageInfo }) => {
-      if (damageInfo.isCrit && this.actor) {
+      if (damageInfo.isCrit && this.actor && this.stacks < StrengthTarotEffect.MAX_STACKS) {
+        this.stacks += 1;
         this.actor.addBonusDamage(0.08, this.tarotId);
       }
     });
+  }
+
+  override unmount(): void {
+    if (this.stacks > 0) {
+      this.actor?.removeBonusDamage?.(this.tarotId);
+      this.stacks = 0;
+    }
+    super.unmount();
   }
 }
 
@@ -440,40 +466,87 @@ export class TowerTarotEffect extends TarotEffectBase {
 export class DevilTarotEffect extends TarotEffectBase {
   readonly tarotId = 'TAROT_DEVIL';
   readonly tarotName = '恶魔';
+  private thresholdActive = false;
+
   protected bindEvents(bus: CombatEventBus): void {
+    this.thresholdActive = false;
+    if (this.actor && this.actor.corruption >= 50) {
+      this.thresholdActive = true;
+      this.actor.addBonusDamage(0.18, this.tarotId);
+    }
     this.listen(bus, 'corruption_changed', ({ current }) => {
-      if (current >= 50) {
-        this.actor?.addBonusDamage(0.18, this.tarotId);
+      if (!this.actor) return;
+      if (current >= 50 && !this.thresholdActive) {
+        this.thresholdActive = true;
+        this.actor.addBonusDamage(0.18, this.tarotId);
+      } else if (current < 50 && this.thresholdActive) {
+        this.thresholdActive = false;
+        this.actor.removeBonusDamage?.(this.tarotId);
       }
     });
+  }
+
+  override unmount(): void {
+    if (this.thresholdActive) {
+      this.actor?.removeBonusDamage?.(this.tarotId);
+      this.thresholdActive = false;
+    }
+    super.unmount();
   }
 }
 
 export class JudgementTarotEffect extends TarotEffectBase {
   readonly tarotId = 'TAROT_JUDGEMENT';
   readonly tarotName = '审判';
+  private static readonly MAX_STACKS = 3;
+  private stacks = 0;
+
   protected bindEvents(bus: CombatEventBus): void {
+    this.stacks = 0;
     this.listen(bus, 'vow_fulfilled', () => {
-      if (this.actor) {
-        this.actor.addShield(28);
+      if (!this.actor) return;
+      this.actor.addShield(28);
+      if (this.stacks < JudgementTarotEffect.MAX_STACKS) {
+        this.stacks += 1;
         this.actor.addBonusDamage(0.15, this.tarotId);
       }
     });
+  }
+
+  override unmount(): void {
+    if (this.stacks > 0) {
+      this.actor?.removeBonusDamage?.(this.tarotId);
+      this.stacks = 0;
+    }
+    super.unmount();
   }
 }
 
 export class EmperorTarotEffect extends TarotEffectBase {
   readonly tarotId = 'TAROT_EMPEROR';
   readonly tarotName = '皇帝';
+  private static readonly MAX_STACKS = 5;
+  private stacks = 0;
+
   protected bindEvents(bus: CombatEventBus): void {
+    this.stacks = 0;
     this.listen(bus, 'vow_fulfilled', () => {
       this.actor?.reduceSkillCooldowns(2.0);
     });
     this.listen(bus, 'attack_hit', ({ damageInfo }) => {
-      if (damageInfo.isMarked && this.actor) {
+      if (damageInfo.isMarked && this.actor && this.stacks < EmperorTarotEffect.MAX_STACKS) {
+        this.stacks += 1;
         this.actor.addBonusDamage(0.1, this.tarotId);
       }
     });
+  }
+
+  override unmount(): void {
+    if (this.stacks > 0) {
+      this.actor?.removeBonusDamage?.(this.tarotId);
+      this.stacks = 0;
+    }
+    super.unmount();
   }
 }
 

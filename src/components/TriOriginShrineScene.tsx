@@ -1,10 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Flame, Gem, Sparkles } from 'lucide-react';
 import { soundEngine } from '../game/audio';
 import {
   getAltarNodeCost,
   getAltarNodeLevel,
-  TRI_ORIGIN_ALTARS,
   TRI_ORIGIN_NODES,
 } from '../game/data';
 import { MetaProgression, OriginId } from '../game/types';
@@ -77,46 +76,85 @@ const SHRINE_CANDLES = [
   { x: 1116, y: 516 },
 ];
 
+// Converging inlaid floor rune conduits (hoisted to avoid per-frame allocations & hex parsing)
+const SHRINE_CONDUITS = [
+  { glowRgba: '242, 201, 125', sx: 300, sy: 444, cx: 430, cy: 500, ex: 640, ey: 548, phase: 0 },
+  { glowRgba: '230, 46, 46', sx: 640, sy: 416, cx: 640, cy: 482, ex: 640, ey: 548, phase: 2.1 },
+  { glowRgba: '46, 196, 182', sx: 980, sy: 444, cx: 850, cy: 500, ex: 640, ey: 548, phase: 4.2 },
+] as const;
+
+const SHRINE_STAIR_RECTS = [
+  { minX: 208, maxX: 392, minY: 384, maxY: 525 },
+  { minX: 536, maxX: 744, minY: 362, maxY: 520 },
+  { minX: 888, maxX: 1072, minY: 384, maxY: 525 },
+] as const;
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '');
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
 function seededRand(seed: number): number {
   const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453123;
   return x - Math.floor(x);
 }
 
-function hexToRgba(hex: string, alpha: number): string {
-  const c = hex.replace('#', '');
-  const n = parseInt(c, 16);
-  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
-}
-
 /**
- * Clamp hero movement smoothly inside the open circular plaza + stepped approaches up to the three altars.
+ * Clamp hero movement smoothly onto the nearest point of the union of the circular plaza
+ * and the three stepped altar staircases (prevents edge teleportation when stepping sideways on stairs).
  */
 function clampToShrineWalkable(x: number, y: number): { x: number; y: number } {
+  const clampedX = Math.max(185, Math.min(1095, x));
+  const clampedY = Math.max(362, Math.min(620, y));
+
   const cx = 640;
   const cy = 548;
   const rx = 445;
   const ry = 148;
-  const nx = (x - cx) / rx;
-  const ny = (y - cy) / ry;
+  const nx = (clampedX - cx) / rx;
+  const ny = (clampedY - cy) / ry;
 
-  let clampedX = Math.max(185, Math.min(1095, x));
-  let clampedY = Math.max(362, Math.min(622, y));
-
-  // Allow walking north up the three altar staircases
-  const inLeftStair = Math.abs(clampedX - 300) < 92 && clampedY >= 384 && clampedY <= 525;
-  const inMidStair = Math.abs(clampedX - 640) < 104 && clampedY >= 362 && clampedY <= 520;
-  const inRightStair = Math.abs(clampedX - 980) < 92 && clampedY >= 384 && clampedY <= 525;
-
-  if (!inLeftStair && !inMidStair && !inRightStair) {
-    if (nx * nx + ny * ny > 1) {
-      const len = Math.hypot(nx, ny) || 1;
-      clampedX = cx + (nx / len) * rx;
-      clampedY = cy + (ny / len) * ry;
+  // Inside plaza ellipse (below north terrace wall)
+  if (clampedY >= 412 && nx * nx + ny * ny <= 1) {
+    return { x: clampedX, y: clampedY };
+  }
+  // Inside any of the three staircases
+  for (const r of SHRINE_STAIR_RECTS) {
+    if (clampedX >= r.minX && clampedX <= r.maxX && clampedY >= r.minY && clampedY <= r.maxY) {
+      return { x: clampedX, y: clampedY };
     }
-    if (clampedY < 412) clampedY = 412;
   }
 
-  return { x: clampedX, y: Math.min(620, clampedY) };
+  // Project onto plaza ellipse clamped to y >= 412, and onto each stair rectangle; pick the closest point
+  let plazaX = clampedX;
+  let plazaY = Math.max(412, clampedY);
+  const pnx = (plazaX - cx) / rx;
+  const pny = (plazaY - cy) / ry;
+  const plen = Math.hypot(pnx, pny);
+  if (plen > 1) {
+    plazaX = cx + (pnx / plen) * rx;
+    plazaY = Math.max(412, Math.min(620, cy + (pny / plen) * ry));
+  }
+
+  let bestX = plazaX;
+  let bestY = plazaY;
+  let bestDistSq = (clampedX - bestX) ** 2 + (clampedY - bestY) ** 2;
+
+  for (const r of SHRINE_STAIR_RECTS) {
+    const sx = Math.max(r.minX, Math.min(r.maxX, clampedX));
+    const sy = Math.max(r.minY, Math.min(r.maxY, clampedY));
+    const distSq = (clampedX - sx) ** 2 + (clampedY - sy) ** 2;
+    if (distSq < bestDistSq) {
+      bestDistSq = distSq;
+      bestX = sx;
+      bestY = sy;
+    }
+  }
+
+  return { x: bestX, y: Math.min(620, bestY) };
 }
 
 /**
@@ -400,6 +438,36 @@ function buildShrineBackdrop(): HTMLCanvasElement {
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, SCENE_W, SCENE_H);
 
+  // Static central convergence rune sigil glow on the plaza floor
+  const midGlow = ctx.createRadialGradient(640, 548, 8, 640, 548, 92);
+  midGlow.addColorStop(0, 'rgba(242,201,125,0.22)');
+  midGlow.addColorStop(0.45, 'rgba(230,46,46,0.12)');
+  midGlow.addColorStop(0.75, 'rgba(46,196,182,0.08)');
+  midGlow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = midGlow;
+  ctx.beginPath();
+  ctx.ellipse(640, 548, 102, 36, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Static wrought-iron candelabra stands & wax tapers (flames & glow animate dynamically in draw())
+  for (const c of SHRINE_CANDLES) {
+    ctx.save();
+    ctx.translate(c.x, c.y);
+    ctx.fillStyle = '#261E20';
+    ctx.strokeStyle = '#09070B';
+    ctx.lineWidth = 2;
+    ctx.fillRect(-3.5, -18, 7, 36);
+    ctx.strokeRect(-3.5, -18, 7, 36);
+    ctx.fillStyle = '#8C6D46';
+    ctx.fillRect(-10, -20, 20, 4);
+    ctx.strokeRect(-10, -20, 20, 4);
+    for (const cx of [-7, 0, 7]) {
+      ctx.fillStyle = '#F2E5C6';
+      ctx.fillRect(cx - 2, -28, 4, 8);
+    }
+    ctx.restore();
+  }
+
   return off;
 }
 
@@ -617,248 +685,262 @@ function drawSwordbearerBackView(
 /**
  * Heavy-ink Gothic colossal statues for the three origin altars.
  */
-const DivineAngelStatueSvg: React.FC<{ active: boolean }> = ({ active }) => (
-  <svg
-    viewBox="0 0 220 260"
-    fill="none"
-    className="w-[184px] h-[218px] sm:w-[210px] sm:h-[248px] overflow-visible"
-    aria-hidden="true"
-  >
-    <defs>
-      <radialGradient id="divineHalo" cx="50%" cy="32%" r="52%">
-        <stop offset="0%" stopColor="#F2C97D" stopOpacity={active ? 0.58 : 0.36} />
-        <stop offset="60%" stopColor="#F2C97D" stopOpacity={active ? 0.16 : 0.08} />
-        <stop offset="100%" stopColor="#F2C97D" stopOpacity="0" />
-      </radialGradient>
-      <linearGradient id="angelStone" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stopColor="#6D665C" />
-        <stop offset="55%" stopColor="#3B3532" />
-        <stop offset="100%" stopColor="#1D1918" />
-      </linearGradient>
-    </defs>
+const DivineAngelStatueSvg: React.FC<{ active: boolean }> = ({ active }) => {
+  const uid = useId().replace(/:/g, '');
+  const haloId = `divineHalo-${uid}`;
+  const stoneId = `angelStone-${uid}`;
+  return (
+    <svg
+      viewBox="0 0 220 260"
+      fill="none"
+      className="w-[210px] h-[248px] overflow-visible"
+      aria-hidden="true"
+    >
+      <defs>
+        <radialGradient id={haloId} cx="50%" cy="32%" r="52%">
+          <stop offset="0%" stopColor="#F2C97D" stopOpacity={active ? 0.58 : 0.36} />
+          <stop offset="60%" stopColor="#F2C97D" stopOpacity={active ? 0.16 : 0.08} />
+          <stop offset="100%" stopColor="#F2C97D" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={stoneId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#6D665C" />
+          <stop offset="55%" stopColor="#3B3532" />
+          <stop offset="100%" stopColor="#1D1918" />
+        </linearGradient>
+      </defs>
 
-    {/* Warm golden radiant halo behind angel */}
-    <circle cx="110" cy="86" r="88" fill="url(#divineHalo)" />
-    <circle
-      cx="110"
-      cy="80"
-      r="46"
-      stroke="#F2C97D"
-      strokeWidth={active ? '2.6' : '1.8'}
-      strokeDasharray="6 4"
-      opacity={active ? 0.95 : 0.65}
-    />
-
-    {/* Broad sculpted feathered stone wings */}
-    <path
-      d="M84 96 C54 68, 28 42, 12 36 C16 66, 22 92, 34 114 C18 112, 12 108, 12 108 C22 134, 46 154, 74 160 L88 122 Z"
-      fill="url(#angelStone)"
-      stroke="#0A080C"
-      strokeWidth="3.2"
-      strokeLinejoin="round"
-    />
-    <path
-      d="M136 96 C166 68, 192 42, 208 36 C204 66, 198 92, 186 114 C202 112, 208 108, 208 108 C198 134, 174 154, 146 160 L132 122 Z"
-      fill="url(#angelStone)"
-      stroke="#0A080C"
-      strokeWidth="3.2"
-      strokeLinejoin="round"
-    />
-    {/* Wing feather carving lines */}
-    <path
-      d="M30 58 C48 76, 62 96, 76 116 M24 88 C42 104, 58 118, 72 136 M190 58 C172 76, 158 96, 144 116 M196 88 C178 104, 162 118, 148 136"
-      stroke="#C8A464"
-      strokeOpacity="0.45"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-    />
-
-    {/* Draped hooded angel figure */}
-    <path
-      d="M84 82 C84 52, 96 36, 110 36 C124 36, 136 52, 136 82 L144 184 L76 184 Z"
-      fill="url(#angelStone)"
-      stroke="#0A080C"
-      strokeWidth="3.4"
-      strokeLinejoin="round"
-    />
-    {/* Shadowed hood opening */}
-    <ellipse cx="110" cy="68" rx="14" ry="18" fill="#141114" stroke="#0A080C" strokeWidth="2.4" />
-    {/* Soft amber eyes inside hood */}
-    <circle cx="105" cy="68" r="1.8" fill="#F2C97D" opacity={active ? 1 : 0.72} />
-    <circle cx="115" cy="68" r="1.8" fill="#F2C97D" opacity={active ? 1 : 0.72} />
-
-    {/* Robe folds & golden sash */}
-    <path
-      d="M96 96 L90 176 M124 96 L130 176 M110 92 L110 178"
-      stroke="#0A080C"
-      strokeWidth="2.2"
-    />
-    <path
-      d="M110 92 L110 148 M94 112 L126 112"
-      stroke="#F2C97D"
-      strokeWidth="2.6"
-      opacity={active ? 0.96 : 0.75}
-    />
-
-    {/* Stepped altar plinth */}
-    <polygon
-      points="54,184 166,184 180,210 40,210"
-      fill="#2C2526"
-      stroke="#0A080C"
-      strokeWidth="3.2"
-    />
-    <polygon
-      points="36,210 184,210 198,238 22,238"
-      fill="#1F1A1D"
-      stroke="#0A080C"
-      strokeWidth="3.2"
-    />
-
-    {/* Glowing spinning Golden Sun-Wheel Relic Table */}
-    <g transform="translate(110, 174)">
-      <circle r="22" fill="#231910" stroke="#F2C97D" strokeWidth="2.4" />
-      <circle r="14" stroke="#F2C97D" strokeWidth="1.8" fill="#F2C97D" fillOpacity="0.22" />
-      <path
-        d="M0 -28 L0 -14 M0 14 L0 28 M-28 0 L-14 0 M14 0 L28 0 M-20 -20 L-10 -10 M10 10 L20 20 M20 -20 L10 -10 M-10 10 L-20 20"
+      {/* Warm golden radiant halo behind angel */}
+      <circle cx="110" cy="86" r="88" fill={`url(#${haloId})`} />
+      <circle
+        cx="110"
+        cy="80"
+        r="46"
         stroke="#F2C97D"
-        strokeWidth="2.2"
-        strokeLinecap="round"
-        className="camp-core-pulse"
+        strokeWidth={active ? '2.6' : '1.8'}
+        strokeDasharray="6 4"
+        opacity={active ? 0.95 : 0.65}
       />
-      <circle r="5.5" fill="#FFF3CF" />
-    </g>
-  </svg>
-);
 
-const DemonLordStatueSvg: React.FC<{ active: boolean }> = ({ active }) => (
-  <svg
-    viewBox="0 0 260 286"
-    fill="none"
-    className="w-[216px] h-[238px] sm:w-[248px] sm:h-[272px] overflow-visible"
-    aria-hidden="true"
-  >
-    <defs>
-      <radialGradient id="demonAura" cx="50%" cy="38%" r="54%">
-        <stop offset="0%" stopColor="#E62E2E" stopOpacity={active ? 0.56 : 0.34} />
-        <stop offset="55%" stopColor="#8A1414" stopOpacity={active ? 0.24 : 0.12} />
-        <stop offset="100%" stopColor="#E62E2E" stopOpacity="0" />
-      </radialGradient>
-      <linearGradient id="demonStone" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stopColor="#46333A" />
-        <stop offset="58%" stopColor="#261A20" />
-        <stop offset="100%" stopColor="#140D11" />
-      </linearGradient>
-    </defs>
-
-    {/* Crimson hellfire halo */}
-    <circle cx="130" cy="112" r="108" fill="url(#demonAura)" />
-
-    {/* Sweeping bat-like demon stone wings */}
-    <path
-      d="M102 104 L62 46 L10 26 L26 88 L14 134 L50 132 L72 162 L98 134 Z"
-      fill="url(#demonStone)"
-      stroke="#0A080C"
-      strokeWidth="3.6"
-      strokeLinejoin="round"
-    />
-    <path
-      d="M158 104 L198 46 L250 26 L234 88 L246 134 L210 132 L188 162 L162 134 Z"
-      fill="url(#demonStone)"
-      stroke="#0A080C"
-      strokeWidth="3.6"
-      strokeLinejoin="round"
-    />
-    {/* Wing membrane ribs */}
-    <path
-      d="M62 46 L52 128 M62 46 L26 88 M198 46 L208 128 M198 46 L234 88"
-      stroke="#E62E2E"
-      strokeOpacity="0.38"
-      strokeWidth="1.6"
-    />
-
-    {/* Armored horned demon torso & head */}
-    <path
-      d="M96 90 L164 90 L154 202 L106 202 Z"
-      fill="url(#demonStone)"
-      stroke="#0A080C"
-      strokeWidth="3.6"
-      strokeLinejoin="round"
-    />
-    {/* Horned demon crown */}
-    <path
-      d="M104 88 L90 54 L80 28 L108 58 L118 46 L130 58 L142 46 L152 58 L180 28 L170 54 L156 88 Z"
-      fill="#2C1D24"
-      stroke="#0A080C"
-      strokeWidth="3.4"
-      strokeLinejoin="round"
-    />
-    {/* Burning crimson eyes */}
-    <polygon points="116,74 125,78 118,82" fill="#FF5A4E" />
-    <polygon points="144,74 135,78 142,82" fill="#FF5A4E" />
-
-    {/* Iron chains flanking the suspended crimson soul crystal */}
-    <path
-      d="M84 126 L112 168 M176 126 L148 168 M96 196 L116 178 M164 196 L144 178"
-      stroke="#8C6D46"
-      strokeWidth="2.8"
-      strokeDasharray="6 3"
-    />
-
-    {/* Stepped obsidian altar plinth */}
-    <polygon
-      points="66,202 194,202 210,232 50,232"
-      fill="#24191E"
-      stroke="#0A080C"
-      strokeWidth="3.4"
-    />
-    <polygon
-      points="44,232 216,232 232,262 28,262"
-      fill="#171115"
-      stroke="#0A080C"
-      strokeWidth="3.4"
-    />
-
-    {/* Chained suspended crimson soul crystal */}
-    <g transform="translate(130, 170)" className="camp-core-pulse">
-      <polygon
-        points="0,-28 18,0 0,30 -18,0"
-        fill="#E62E2E"
+      {/* Broad sculpted feathered stone wings */}
+      <path
+        d="M84 96 C54 68, 28 42, 12 36 C16 66, 22 92, 34 114 C18 112, 12 108, 12 108 C22 134, 46 154, 74 160 L88 122 Z"
+        fill={`url(#${stoneId})`}
         stroke="#0A080C"
-        strokeWidth="3"
+        strokeWidth="3.2"
+        strokeLinejoin="round"
       />
-      <polygon points="0,-28 10,0 0,30 -4,0" fill="#FF7B6B" opacity="0.6" />
-      <polygon points="0,-16 6,0 0,14 -6,0" fill="#FFE6D6" opacity="0.88" />
-    </g>
-  </svg>
-);
+      <path
+        d="M136 96 C166 68, 192 42, 208 36 C204 66, 198 92, 186 114 C202 112, 208 108, 208 108 C198 134, 174 154, 146 160 L132 122 Z"
+        fill={`url(#${stoneId})`}
+        stroke="#0A080C"
+        strokeWidth="3.2"
+        strokeLinejoin="round"
+      />
+      {/* Wing feather carving lines */}
+      <path
+        d="M30 58 C48 76, 62 96, 76 116 M24 88 C42 104, 58 118, 72 136 M190 58 C172 76, 158 96, 144 116 M196 88 C178 104, 162 118, 148 136"
+        stroke="#C8A464"
+        strokeOpacity="0.45"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
 
-const BeastKingStatueSvg: React.FC<{ active: boolean }> = ({ active }) => (
-  <svg
-    viewBox="0 0 220 260"
-    fill="none"
-    className="w-[184px] h-[218px] sm:w-[210px] sm:h-[248px] overflow-visible"
-    aria-hidden="true"
-  >
-    <defs>
-      <radialGradient id="beastAura" cx="50%" cy="38%" r="52%">
-        <stop offset="0%" stopColor="#2EC4B6" stopOpacity={active ? 0.54 : 0.32} />
-        <stop offset="60%" stopColor="#1B7A72" stopOpacity={active ? 0.18 : 0.08} />
-        <stop offset="100%" stopColor="#2EC4B6" stopOpacity="0" />
-      </radialGradient>
-      <linearGradient id="wolfStone" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stopColor="#52605E" />
-        <stop offset="55%" stopColor="#2D3736" />
-        <stop offset="100%" stopColor="#171E1E" />
-      </linearGradient>
-    </defs>
+      {/* Draped hooded angel figure */}
+      <path
+        d="M84 82 C84 52, 96 36, 110 36 C124 36, 136 52, 136 82 L144 184 L76 184 Z"
+        fill={`url(#${stoneId})`}
+        stroke="#0A080C"
+        strokeWidth="3.4"
+        strokeLinejoin="round"
+      />
+      {/* Shadowed hood opening */}
+      <ellipse cx="110" cy="68" rx="14" ry="18" fill="#141114" stroke="#0A080C" strokeWidth="2.4" />
+      {/* Soft amber eyes inside hood */}
+      <circle cx="105" cy="68" r="1.8" fill="#F2C97D" opacity={active ? 1 : 0.72} />
+      <circle cx="115" cy="68" r="1.8" fill="#F2C97D" opacity={active ? 1 : 0.72} />
 
-    {/* Emerald forest rune halo */}
-    <circle cx="110" cy="96" r="88" fill="url(#beastAura)" />
+      {/* Robe folds & golden sash */}
+      <path
+        d="M96 96 L90 176 M124 96 L130 176 M110 92 L110 178"
+        stroke="#0A080C"
+        strokeWidth="2.2"
+      />
+      <path
+        d="M110 92 L110 148 M94 112 L126 112"
+        stroke="#F2C97D"
+        strokeWidth="2.6"
+        opacity={active ? 0.96 : 0.75}
+      />
 
-    {/* Thick fur-mantled stone wolf shoulders & mane */}
-    <path
-      d="M52 184 L46 132 L26 112 L50 96 L48 64 L78 76 L92 34 L106 60 L114 60 L128 34 L142 76 L172 64 L170 96 L194 112 L174 132 L168 184 Z"
-      fill="url(#wolfStone)"
+      {/* Stepped altar plinth */}
+      <polygon
+        points="54,184 166,184 180,210 40,210"
+        fill="#2C2526"
+        stroke="#0A080C"
+        strokeWidth="3.2"
+      />
+      <polygon
+        points="36,210 184,210 198,238 22,238"
+        fill="#1F1A1D"
+        stroke="#0A080C"
+        strokeWidth="3.2"
+      />
+
+      {/* Glowing spinning Golden Sun-Wheel Relic Table */}
+      <g transform="translate(110, 174)">
+        <circle r="22" fill="#231910" stroke="#F2C97D" strokeWidth="2.4" />
+        <circle r="14" stroke="#F2C97D" strokeWidth="1.8" fill="#F2C97D" fillOpacity="0.22" />
+        <path
+          d="M0 -28 L0 -14 M0 14 L0 28 M-28 0 L-14 0 M14 0 L28 0 M-20 -20 L-10 -10 M10 10 L20 20 M20 -20 L10 -10 M-10 10 L-20 20"
+          stroke="#F2C97D"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          className="camp-core-pulse"
+        />
+        <circle r="5.5" fill="#FFF3CF" />
+      </g>
+    </svg>
+  );
+};
+
+const DemonLordStatueSvg: React.FC<{ active: boolean }> = ({ active }) => {
+  const uid = useId().replace(/:/g, '');
+  const auraId = `demonAura-${uid}`;
+  const stoneId = `demonStone-${uid}`;
+  return (
+    <svg
+      viewBox="0 0 260 286"
+      fill="none"
+      className="w-[248px] h-[272px] overflow-visible"
+      aria-hidden="true"
+    >
+      <defs>
+        <radialGradient id={auraId} cx="50%" cy="38%" r="54%">
+          <stop offset="0%" stopColor="#E62E2E" stopOpacity={active ? 0.56 : 0.34} />
+          <stop offset="55%" stopColor="#8A1414" stopOpacity={active ? 0.24 : 0.12} />
+          <stop offset="100%" stopColor="#E62E2E" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={stoneId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#46333A" />
+          <stop offset="58%" stopColor="#261A20" />
+          <stop offset="100%" stopColor="#140D11" />
+        </linearGradient>
+      </defs>
+
+      {/* Crimson hellfire halo */}
+      <circle cx="130" cy="112" r="108" fill={`url(#${auraId})`} />
+
+      {/* Sweeping bat-like demon stone wings */}
+      <path
+        d="M102 104 L62 46 L10 26 L26 88 L14 134 L50 132 L72 162 L98 134 Z"
+        fill={`url(#${stoneId})`}
+        stroke="#0A080C"
+        strokeWidth="3.6"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M158 104 L198 46 L250 26 L234 88 L246 134 L210 132 L188 162 L162 134 Z"
+        fill={`url(#${stoneId})`}
+        stroke="#0A080C"
+        strokeWidth="3.6"
+        strokeLinejoin="round"
+      />
+      {/* Wing membrane ribs */}
+      <path
+        d="M62 46 L52 128 M62 46 L26 88 M198 46 L208 128 M198 46 L234 88"
+        stroke="#E62E2E"
+        strokeOpacity="0.38"
+        strokeWidth="1.6"
+      />
+
+      {/* Armored horned demon torso & head */}
+      <path
+        d="M96 90 L164 90 L154 202 L106 202 Z"
+        fill={`url(#${stoneId})`}
+        stroke="#0A080C"
+        strokeWidth="3.6"
+        strokeLinejoin="round"
+      />
+      {/* Horned demon crown */}
+      <path
+        d="M104 88 L90 54 L80 28 L108 58 L118 46 L130 58 L142 46 L152 58 L180 28 L170 54 L156 88 Z"
+        fill="#2C1D24"
+        stroke="#0A080C"
+        strokeWidth="3.4"
+        strokeLinejoin="round"
+      />
+      {/* Burning crimson eyes */}
+      <polygon points="116,74 125,78 118,82" fill="#FF5A4E" />
+      <polygon points="144,74 135,78 142,82" fill="#FF5A4E" />
+
+      {/* Iron chains flanking the suspended crimson soul crystal */}
+      <path
+        d="M84 126 L112 168 M176 126 L148 168 M96 196 L116 178 M164 196 L144 178"
+        stroke="#8C6D46"
+        strokeWidth="2.8"
+        strokeDasharray="6 3"
+      />
+
+      {/* Stepped obsidian altar plinth */}
+      <polygon
+        points="66,202 194,202 210,232 50,232"
+        fill="#24191E"
+        stroke="#0A080C"
+        strokeWidth="3.4"
+      />
+      <polygon
+        points="44,232 216,232 232,262 28,262"
+        fill="#171115"
+        stroke="#0A080C"
+        strokeWidth="3.4"
+      />
+
+      {/* Chained suspended crimson soul crystal */}
+      <g transform="translate(130, 170)" className="camp-core-pulse">
+        <polygon
+          points="0,-28 18,0 0,30 -18,0"
+          fill="#E62E2E"
+          stroke="#0A080C"
+          strokeWidth="3"
+        />
+        <polygon points="0,-28 10,0 0,30 -4,0" fill="#FF7B6B" opacity="0.6" />
+        <polygon points="0,-16 6,0 0,14 -6,0" fill="#FFE6D6" opacity="0.88" />
+      </g>
+    </svg>
+  );
+};
+
+const BeastKingStatueSvg: React.FC<{ active: boolean }> = ({ active }) => {
+  const uid = useId().replace(/:/g, '');
+  const auraId = `beastAura-${uid}`;
+  const stoneId = `wolfStone-${uid}`;
+  return (
+    <svg
+      viewBox="0 0 220 260"
+      fill="none"
+      className="w-[210px] h-[248px] overflow-visible"
+      aria-hidden="true"
+    >
+      <defs>
+        <radialGradient id={auraId} cx="50%" cy="38%" r="52%">
+          <stop offset="0%" stopColor="#2EC4B6" stopOpacity={active ? 0.54 : 0.32} />
+          <stop offset="60%" stopColor="#1B7A72" stopOpacity={active ? 0.18 : 0.08} />
+          <stop offset="100%" stopColor="#2EC4B6" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={stoneId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#52605E" />
+          <stop offset="55%" stopColor="#2D3736" />
+          <stop offset="100%" stopColor="#171E1E" />
+        </linearGradient>
+      </defs>
+
+      {/* Emerald forest rune halo */}
+      <circle cx="110" cy="96" r="88" fill={`url(#${auraId})`} />
+
+      {/* Thick fur-mantled stone wolf shoulders & mane */}
+      <path
+        d="M52 184 L46 132 L26 112 L50 96 L48 64 L78 76 L92 34 L106 60 L114 60 L128 34 L142 76 L172 64 L170 96 L194 112 L174 132 L168 184 Z"
+        fill={`url(#${stoneId})`}
       stroke="#0A080C"
       strokeWidth="3.2"
       strokeLinejoin="round"
@@ -913,8 +995,9 @@ const BeastKingStatueSvg: React.FC<{ active: boolean }> = ({ active }) => (
       />
       <ellipse cx="0" cy="10" rx="26" ry="7" fill="#162221" stroke="#2EC4B6" strokeWidth="1.8" />
     </g>
-  </svg>
-);
+    </svg>
+  );
+};
 
 interface TriOriginShrineSceneProps {
   meta: MetaProgression;
@@ -929,6 +1012,7 @@ export const TriOriginShrineScene: React.FC<TriOriginShrineSceneProps> = ({
   onSelectOrigin,
   onReturnToSanctuary,
 }) => {
+  const viewportRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const backdropRef = useRef<HTMLCanvasElement | null>(null);
   const heroRef = useRef({ x: HERO_SPAWN.x, y: HERO_SPAWN.y, isMoving: false, walkCycle: 0 });
@@ -941,6 +1025,26 @@ export const TriOriginShrineScene: React.FC<TriOriginShrineSceneProps> = ({
 
   const [nearestOrigin, setNearestOrigin] = useState<OriginId | null>(null);
   const [hoveredOrigin, setHoveredOrigin] = useState<OriginId | null>(null);
+  const [stageScale, setStageScale] = useState(1);
+
+  // Uniform 16:9 stage scaling so fixed 1280×720 canvas & SVG statues stay aligned across all aspect ratios
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const updateScale = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const next = Math.max(
+        0.25,
+        Math.min(rect.width / SCENE_W, rect.height / SCENE_H, 1600 / SCENE_W)
+      );
+      setStageScale(next);
+    };
+    updateScale();
+    const ro = new ResizeObserver(updateScale);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const altarStats = useMemo(() => {
     const out: Record<OriginId, { unlockedNodes: number; totalNodes: number; upgradeable: number }> = {
@@ -949,9 +1053,14 @@ export const TriOriginShrineScene: React.FC<TriOriginShrineSceneProps> = ({
       beast: { unlockedNodes: 0, totalNodes: 15, upgradeable: 0 },
     };
 
+    const balances: Record<OriginId, number> = {
+      divine: meta.celestialCrystals ?? 0,
+      demon: meta.embers ?? 0,
+      beast: meta.primalSouls ?? 0,
+    };
+
     for (const origin of ['divine', 'demon', 'beast'] as OriginId[]) {
-      const def = TRI_ORIGIN_ALTARS[origin];
-      const bal = meta[def.resourceKey] ?? 0;
+      const bal = balances[origin];
       const nodes = TRI_ORIGIN_NODES.filter((n) => n.origin === origin);
       let unlockedNodes = 0;
       let upgradeable = 0;
@@ -965,14 +1074,14 @@ export const TriOriginShrineScene: React.FC<TriOriginShrineSceneProps> = ({
       out[origin] = { unlockedNodes, totalNodes: nodes.length, upgradeable };
     }
     return out;
-  }, [meta]);
+  }, [meta.altarUnlocked, meta.celestialCrystals, meta.embers, meta.primalSouls]);
 
-  // Ambient particles across all 3 origins
+  // Ambient particles across all 3 origins (precomputed RGB tuples avoid per-frame hex parsing)
   const particlesRef = useRef(
     SHRINE_ALTARS.flatMap((a) =>
       Array.from({ length: 16 }, (_, idx) => ({
         origin: a.origin,
-        color: a.color,
+        glowRgba: a.glowRgba,
         baseX: a.x,
         baseY: a.y + 42,
         ox: (idx - 7.5) * 16,
@@ -986,6 +1095,9 @@ export const TriOriginShrineScene: React.FC<TriOriginShrineSceneProps> = ({
 
   useEffect(() => {
     const clearKeys = () => keysRef.current.clear();
+    const onVisibilityChange = () => {
+      if (document.hidden) clearKeys();
+    };
     const onKeyDown = (e: KeyboardEvent) => {
       if (pausedRef.current) return;
       if (
@@ -1016,10 +1128,12 @@ export const TriOriginShrineScene: React.FC<TriOriginShrineSceneProps> = ({
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', clearKeys);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', clearKeys);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, []);
 
@@ -1030,14 +1144,25 @@ export const TriOriginShrineScene: React.FC<TriOriginShrineSceneProps> = ({
     }
   }, [paused]);
 
+  // Release offscreen backdrop canvas on unmount
+  useEffect(() => {
+    return () => {
+      backdropRef.current = null;
+    };
+  }, []);
+
   useEffect(() => {
     if (!backdropRef.current) {
       backdropRef.current = buildShrineBackdrop();
     }
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!ctx) return;
+
     let rafId = 0;
     let lastTime = performance.now();
 
-    const draw = (ctx: CanvasRenderingContext2D, nowSec: number, dt: number) => {
+    const draw = (nowSec: number, dt: number) => {
       ctx.clearRect(0, 0, SCENE_W, SCENE_H);
       if (backdropRef.current) {
         ctx.drawImage(backdropRef.current, 0, 0);
@@ -1062,15 +1187,10 @@ export const TriOriginShrineScene: React.FC<TriOriginShrineSceneProps> = ({
       }
 
       // Converging gold, crimson, and emerald inlaid floor rune conduits leading to central plaza ring
-      const conduits: Array<{ color: string; sx: number; sy: number; cx: number; cy: number; ex: number; ey: number; phase: number }> = [
-        { color: '#F2C97D', sx: 300, sy: 444, cx: 430, cy: 500, ex: 640, ey: 548, phase: 0 },
-        { color: '#E62E2E', sx: 640, sy: 416, cx: 640, cy: 482, ex: 640, ey: 548, phase: 2.1 },
-        { color: '#2EC4B6', sx: 980, sy: 444, cx: 850, cy: 500, ex: 640, ey: 548, phase: 4.2 },
-      ];
-      for (const cd of conduits) {
+      for (const cd of SHRINE_CONDUITS) {
         const flow = 0.6 + 0.4 * Math.sin(nowSec * 2.8 + cd.phase);
         ctx.save();
-        ctx.strokeStyle = hexToRgba(cd.color, 0.28 * flow);
+        ctx.strokeStyle = `rgba(${cd.glowRgba}, ${0.28 * flow})`;
         ctx.lineWidth = 10;
         ctx.lineCap = 'round';
         ctx.beginPath();
@@ -1078,7 +1198,7 @@ export const TriOriginShrineScene: React.FC<TriOriginShrineSceneProps> = ({
         ctx.quadraticCurveTo(cd.cx, cd.cy, cd.ex, cd.ey);
         ctx.stroke();
 
-        ctx.strokeStyle = hexToRgba(cd.color, 0.85);
+        ctx.strokeStyle = `rgba(${cd.glowRgba}, 0.85)`;
         ctx.lineWidth = 2.6;
         ctx.beginPath();
         ctx.moveTo(cd.sx, cd.sy);
@@ -1098,18 +1218,7 @@ export const TriOriginShrineScene: React.FC<TriOriginShrineSceneProps> = ({
         ctx.restore();
       }
 
-      // Central convergence rune sigil glow on the plaza floor
-      const midGlow = ctx.createRadialGradient(640, 548, 8, 640, 548, 92);
-      midGlow.addColorStop(0, 'rgba(242,201,125,0.22)');
-      midGlow.addColorStop(0.45, 'rgba(230,46,46,0.12)');
-      midGlow.addColorStop(0.75, 'rgba(46,196,182,0.08)');
-      midGlow.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = midGlow;
-      ctx.beginPath();
-      ctx.ellipse(640, 548, 102, 36, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Flickering warm wrought-iron candelabras
+      // Flickering candlelight glows & flames (static iron stands + wax tapers baked into backdrop)
       for (let i = 0; i < SHRINE_CANDLES.length; i++) {
         const c = SHRINE_CANDLES[i];
         const fl = 0.85 + 0.15 * Math.sin(nowSec * 9.2 + i * 2.3);
@@ -1122,26 +1231,14 @@ export const TriOriginShrineScene: React.FC<TriOriginShrineSceneProps> = ({
         ctx.arc(c.x, c.y - 16, 82, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.save();
-        ctx.translate(c.x, c.y);
-        ctx.fillStyle = '#261E20';
-        ctx.strokeStyle = '#09070B';
-        ctx.lineWidth = 2;
-        ctx.fillRect(-3.5, -18, 7, 36);
-        ctx.strokeRect(-3.5, -18, 7, 36);
-        ctx.fillStyle = '#8C6D46';
-        ctx.fillRect(-10, -20, 20, 4);
-        ctx.strokeRect(-10, -20, 20, 4);
-        // Three flickering candle tapers
+        const outerH = Math.max(4, Math.round(7 * fl));
+        const innerH = Math.max(2, Math.round(4 * fl));
         for (const cx of [-7, 0, 7]) {
-          ctx.fillStyle = '#F2E5C6';
-          ctx.fillRect(cx - 2, -28, 4, 8);
           ctx.fillStyle = '#FF9C33';
-          ctx.fillRect(cx - 2.5, Math.round(-34 * fl + 2), 5, Math.round(7 * fl));
+          ctx.fillRect(c.x + cx - 2.5, c.y - 28 - outerH, 5, outerH);
           ctx.fillStyle = '#FFF7D6';
-          ctx.fillRect(cx - 1.2, Math.round(-31 * fl + 1), 2.4, Math.round(4 * fl));
+          ctx.fillRect(c.x + cx - 1.2, c.y - 28 - innerH, 2.4, innerH);
         }
-        ctx.restore();
       }
 
       // Floating origin-themed ambient shrine motes
@@ -1153,7 +1250,7 @@ export const TriOriginShrineScene: React.FC<TriOriginShrineSceneProps> = ({
         const t = pt.life / pt.maxLife;
         const px = pt.baseX + pt.ox + Math.sin(nowSec * 2 + pt.phase) * 14;
         const py = pt.baseY - t * 145;
-        ctx.fillStyle = hexToRgba(pt.color, Math.sin(t * Math.PI) * 0.72);
+        ctx.fillStyle = `rgba(${pt.glowRgba}, ${Math.sin(t * Math.PI) * 0.72})`;
         ctx.fillRect(Math.round(px), Math.round(py), pt.size, pt.size);
       }
 
@@ -1162,266 +1259,290 @@ export const TriOriginShrineScene: React.FC<TriOriginShrineSceneProps> = ({
       drawSwordbearerBackView(ctx, h.x, h.y, nowSec, h.isMoving, h.walkCycle);
     };
 
+    // Always paint one frame immediately so the scene is never blank; suspend RAF when paused
+    draw(lastTime / 1000, 0);
+    if (paused) return;
+
     const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      const dt = Math.max(0, Math.min(0.05, (now - lastTime) / 1000));
       lastTime = now;
 
-      if (!pausedRef.current) {
-        const h = heroRef.current;
-        const keys = keysRef.current;
-        let mx = 0;
-        let my = 0;
-        if (keys.has('KeyW') || keys.has('ArrowUp')) my -= 1;
-        if (keys.has('KeyS') || keys.has('ArrowDown')) my += 1;
-        if (keys.has('KeyA') || keys.has('ArrowLeft')) mx -= 1;
-        if (keys.has('KeyD') || keys.has('ArrowRight')) mx += 1;
+      const h = heroRef.current;
+      const keys = keysRef.current;
+      let mx = 0;
+      let my = 0;
+      if (keys.has('KeyW') || keys.has('ArrowUp')) my -= 1;
+      if (keys.has('KeyS') || keys.has('ArrowDown')) my += 1;
+      if (keys.has('KeyA') || keys.has('ArrowLeft')) mx -= 1;
+      if (keys.has('KeyD') || keys.has('ArrowRight')) mx += 1;
 
-        if (mx !== 0 || my !== 0) {
-          const len = Math.hypot(mx, my);
-          mx /= len;
-          my /= len;
-          const next = clampToShrineWalkable(h.x + mx * PLAYER_SPEED * dt, h.y + my * PLAYER_SPEED * dt);
-          h.x = next.x;
-          h.y = next.y;
-          h.isMoving = true;
-          h.walkCycle += dt * 11;
-        } else {
-          h.isMoving = false;
-        }
-
-        let best: OriginId | null = null;
-        let bestDist = INTERACT_RANGE;
-        for (const a of SHRINE_ALTARS) {
-          const d = Math.hypot(h.x - a.interactX, h.y - a.interactY);
-          if (d <= bestDist) {
-            bestDist = d;
-            best = a.origin;
-          }
-        }
-        if (best !== nearestRef.current) {
-          nearestRef.current = best;
-          setNearestOrigin(best);
-        }
+      if (mx !== 0 || my !== 0) {
+        const len = Math.hypot(mx, my);
+        mx /= len;
+        my /= len;
+        const next = clampToShrineWalkable(h.x + mx * PLAYER_SPEED * dt, h.y + my * PLAYER_SPEED * dt);
+        h.x = next.x;
+        h.y = next.y;
+        h.isMoving = true;
+        h.walkCycle += dt * 11;
+      } else {
+        h.isMoving = false;
       }
 
-      const canvas = canvasRef.current;
-      const ctx = canvas?.getContext('2d');
-      if (ctx) {
-        draw(ctx, now / 1000, dt);
+      let best: OriginId | null = null;
+      let bestDist = INTERACT_RANGE;
+      for (const a of SHRINE_ALTARS) {
+        const d = Math.hypot(h.x - a.interactX, h.y - a.interactY);
+        if (d <= bestDist) {
+          bestDist = d;
+          best = a.origin;
+        }
       }
+      if (best !== nearestRef.current) {
+        nearestRef.current = best;
+        setNearestOrigin(best);
+      }
+
+      draw(now / 1000, dt);
       rafId = requestAnimationFrame(tick);
     };
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, []);
+  }, [paused]);
+
+  const handleReturnClick = () => {
+    if (pausedRef.current) return;
+    onReturnToSanctuary();
+  };
 
   return (
     <div
+      ref={viewportRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label="三源祭坛殿堂"
       data-camp-modal="true"
       className="fixed inset-0 z-40 flex items-center justify-center bg-[#08060A] overflow-hidden"
     >
-      {/* Aspect-locked 16:9 1280×720 Gothic Semi-Circular Shrine Stage */}
-      <div className="relative w-full h-full max-w-[1600px] max-h-[900px] aspect-[16/9] mx-auto overflow-hidden bg-[#0E0B11]">
-        <canvas
-          ref={canvasRef}
-          width={SCENE_W}
-          height={SCENE_H}
-          className="absolute inset-0 w-full h-full block"
-        />
-
-        {/* Top-Left Shrine Title & Origin Resources */}
-        <div className="absolute top-3.5 left-4 z-20 flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 rounded-[3px] bg-[#110D13]/88 border border-[#8C6D46]/72 backdrop-blur-[3px] shadow-[0_6px_24px_rgba(0,0,0,0.75)]">
-          <span className="font-serif font-bold text-[15px] text-[#F3DFB6] tracking-wider whitespace-nowrap">
-            三源祭坛殿堂
-          </span>
-          <span className="text-[#8C6D46]/60 text-xs" aria-hidden="true">|</span>
-          <span className="flex items-center gap-1.5 text-[13px] font-mono-num text-[#F2C97D] whitespace-nowrap">
-            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>圣辉结晶 {meta.celestialCrystals ?? 0}</span>
-          </span>
-          <span className="text-[#8C6D46]/60 text-xs" aria-hidden="true">·</span>
-          <span className="flex items-center gap-1.5 text-[13px] font-mono-num text-[#F28C88] whitespace-nowrap">
-            <Flame className="w-3.5 h-3.5 text-[#E62E2E]" aria-hidden="true" />
-            <span>恶魔余烬 {meta.embers}</span>
-          </span>
-          <span className="text-[#8C6D46]/60 text-xs" aria-hidden="true">·</span>
-          <span className="flex items-center gap-1.5 text-[13px] font-mono-num text-[#7EE8DC] whitespace-nowrap">
-            <Gem className="w-3.5 h-3.5 text-[#2EC4B6]" aria-hidden="true" />
-            <span>荒古兽魂 {meta.primalSouls ?? 0}</span>
-          </span>
-        </div>
-
-        {/* Fixed Top-Right Quick Return Button */}
-        <button
-          type="button"
-          onClick={() => {
-            soundEngine.playUiClick();
-            onReturnToSanctuary();
+      {/* Aspect-locked 16:9 1280×720 Gothic Semi-Circular Shrine Stage (uniformly scaled) */}
+      <div
+        className="relative overflow-hidden bg-[#0E0B11] shrink-0"
+        style={{
+          width: `${Math.round(SCENE_W * stageScale)}px`,
+          height: `${Math.round(SCENE_H * stageScale)}px`,
+        }}
+      >
+        <div
+          className="relative origin-top-left"
+          style={{
+            width: `${SCENE_W}px`,
+            height: `${SCENE_H}px`,
+            transform: `scale(${stageScale})`,
           }}
-          className="gothic-iron-btn gothic-iron-btn-blood absolute top-3.5 right-4 z-20 px-4 py-2 text-[13px] font-serif font-bold tracking-wide"
         >
-          [Esc] 返回余烬圣所
-        </button>
+          <canvas
+            ref={canvasRef}
+            width={SCENE_W}
+            height={SCENE_H}
+            aria-hidden="true"
+            className="absolute inset-0 w-full h-full block"
+          />
 
-        {/* Three Towering Interactive Altars & Bronze Diamond Nameplates */}
-        <div className="absolute inset-0 z-10">
-          {SHRINE_ALTARS.map((altar) => {
-            const st = altarStats[altar.origin];
-            const isNear = nearestOrigin === altar.origin;
-            const isHover = !paused && hoveredOrigin === altar.origin;
-            const isActive = isNear || isHover;
-
-            return (
-              <button
-                key={altar.origin}
-                type="button"
-                aria-label={`${altar.label}（${st.unlockedNodes}/${st.totalNodes}）`}
-                onMouseEnter={() => {
-                  if (!pausedRef.current) setHoveredOrigin(altar.origin);
-                }}
-                onMouseLeave={() => setHoveredOrigin((cur) => (cur === altar.origin ? null : cur))}
-                onClick={() => {
-                  if (pausedRef.current) return;
-                  soundEngine.playUiClick();
-                  onSelectOrigin(altar.origin);
-                }}
-                style={{
-                  left: `${(altar.x / SCENE_W) * 100}%`,
-                  top: `${(altar.y / SCENE_H) * 100}%`,
-                }}
-                className="group absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C97D] rounded-[4px]"
-              >
-                {/* Floating Black-Gold Scroll Prompt ([E] highlighted) */}
-                <div
-                  className={`pointer-events-none absolute left-1/2 -translate-x-1/2 -top-9 z-30 transition-all duration-150 ${
-                    isActive && !paused
-                      ? 'opacity-100 translate-y-0'
-                      : 'opacity-0 translate-y-1.5'
-                  }`}
-                >
-                  <div
-                    className="relative flex items-center gap-2 px-5 py-1 whitespace-nowrap"
-                    style={{
-                      background:
-                        'linear-gradient(90deg, rgba(16,12,10,0) 0%, rgba(18,13,11,0.96) 18%, rgba(18,13,11,0.96) 82%, rgba(16,12,10,0) 100%)',
-                    }}
-                  >
-                    <div
-                      className="pointer-events-none absolute inset-x-0 top-0 h-[1px]"
-                      style={{
-                        background: `linear-gradient(90deg, transparent 0%, ${altar.color} 50%, transparent 100%)`,
-                      }}
-                    />
-                    <span className="inline-flex items-center justify-center min-w-[22px] h-[22px] px-1.5 text-[13px] font-mono-num font-bold rounded-[2px] bg-gradient-to-b from-[#FDE68A] to-[#C89B49] text-[#140E08] border border-[#0B0A0D] shadow-[0_0_8px_rgba(245,194,102,0.55)]">
-                      E
-                    </span>
-                    <span className="text-sm font-serif font-bold tracking-wide text-[#F3DFB6]">
-                      感应{altar.label}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Colossal Statue Graphic */}
-                <div
-                  className={`transition-transform duration-150 ${
-                    isActive ? '-translate-y-1.5 scale-[1.04]' : 'group-hover:-translate-y-0.5'
-                  }`}
-                  style={{
-                    filter: isActive
-                      ? `drop-shadow(0 0 22px rgba(${altar.glowRgba}, 0.72)) drop-shadow(0 6px 14px rgba(0,0,0,0.95))`
-                      : 'drop-shadow(0 6px 14px rgba(0,0,0,0.92))',
-                  }}
-                >
-                  {altar.origin === 'divine' ? (
-                    <DivineAngelStatueSvg active={isActive} />
-                  ) : altar.origin === 'demon' ? (
-                    <DemonLordStatueSvg active={isActive} />
-                  ) : (
-                    <BeastKingStatueSvg active={isActive} />
-                  )}
-                </div>
-
-                {/* Antique-Bronze Diamond Nameplate in front of each altar */}
-                <div className="relative -mt-2">
-                  <div
-                    className="relative px-7 py-2 transition-all duration-150 whitespace-nowrap"
-                    style={{
-                      background:
-                        'linear-gradient(180deg, rgba(44,30,20,0.96) 0%, rgba(20,14,11,0.98) 100%)',
-                      border: `1.5px solid ${isActive ? altar.color : '#8C6D46'}`,
-                      clipPath:
-                        'polygon(14px 0%, calc(100% - 14px) 0%, 100% 50%, calc(100% - 14px) 100%, 14px 100%, 0% 50%)',
-                      boxShadow: isActive
-                        ? `0 0 18px rgba(${altar.glowRgba}, 0.45), inset 0 1px 0 rgba(255,244,214,0.35)`
-                        : '0 6px 16px rgba(0,0,0,0.85), inset 0 1px 0 rgba(235,204,148,0.22)',
-                    }}
-                  >
-                    <span
-                      className="font-serif font-bold text-[15px] tracking-wider"
-                      style={{ color: isActive ? '#FFF5D6' : altar.color }}
-                    >
-                      {altar.label}
-                    </span>
-                    <span className="ml-1.5 font-mono-num text-[14px] text-[#E8DEC8] font-semibold">
-                      ({st.unlockedNodes}/{st.totalNodes})
-                    </span>
-                  </div>
-
-                  {/* Breathing Dark-Gold Corner Badge when nodes in this origin can be upgraded */}
-                  {st.upgradeable > 0 && (
-                    <span
-                      className="camp-badge-breathe absolute -top-2 -right-2 min-w-[22px] h-[22px] px-1 flex items-center justify-center text-[12px] font-mono-num font-bold text-[#FEF3C7] rounded-[3px] border border-[#FDE68A] bg-gradient-to-b from-[#784915] to-[#2e1808] z-20"
-                      title={`可解锁或升级 ${st.upgradeable} 个节点`}
-                    >
-                      {st.upgradeable}
-                    </span>
-                  )}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Bottom-Center Plaza Double-Line Bronze Diamond Exit Stele Button */}
-        <button
-          type="button"
-          onClick={() => {
-            soundEngine.playUiClick();
-            onReturnToSanctuary();
-          }}
-          className="group absolute bottom-9 left-1/2 -translate-x-1/2 z-20 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C97D]"
-        >
-          <div
-            className="relative px-10 py-2.5 transition-all duration-150 group-hover:scale-[1.04]"
-            style={{
-              background:
-                'linear-gradient(180deg, rgba(46,32,22,0.95) 0%, rgba(18,13,11,0.98) 100%)',
-              border: '1.5px solid #C8A464',
-              clipPath:
-                'polygon(18px 0%, calc(100% - 18px) 0%, 100% 50%, calc(100% - 18px) 100%, 18px 100%, 0% 50%)',
-              boxShadow:
-                'inset 0 0 0 2px #0A080C, inset 0 0 0 3px rgba(200,164,100,0.52), 0 8px 26px rgba(0,0,0,0.9)',
-            }}
-          >
-            <span className="font-serif font-bold text-[15px] text-[#F3DFB6] group-hover:text-[#FFF5D6] tracking-[0.18em] pl-[0.18em] whitespace-nowrap">
-              返回余烬圣所
+          {/* Top-Left Shrine Title & Origin Resources */}
+          <div className="absolute top-3.5 left-4 z-20 flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 rounded-[3px] bg-[#110D13]/88 border border-[#8C6D46]/72 backdrop-blur-[3px] shadow-[0_6px_24px_rgba(0,0,0,0.75)]">
+            <span className="font-serif font-bold text-[15px] text-[#F3DFB6] tracking-wider whitespace-nowrap">
+              三源祭坛殿堂
+            </span>
+            <span className="text-[#8C6D46]/60 text-xs" aria-hidden="true">|</span>
+            <span className="flex items-center gap-1.5 text-[13px] font-mono-num text-[#F2C97D] whitespace-nowrap">
+              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>圣辉结晶 {meta.celestialCrystals ?? 0}</span>
+            </span>
+            <span className="text-[#8C6D46]/60 text-xs" aria-hidden="true">·</span>
+            <span className="flex items-center gap-1.5 text-[13px] font-mono-num text-[#F28C88] whitespace-nowrap">
+              <Flame className="w-3.5 h-3.5 text-[#E62E2E]" aria-hidden="true" />
+              <span>恶魔余烬 {meta.embers}</span>
+            </span>
+            <span className="text-[#8C6D46]/60 text-xs" aria-hidden="true">·</span>
+            <span className="flex items-center gap-1.5 text-[13px] font-mono-num text-[#7EE8DC] whitespace-nowrap">
+              <Gem className="w-3.5 h-3.5 text-[#2EC4B6]" aria-hidden="true" />
+              <span>荒古兽魂 {meta.primalSouls ?? 0}</span>
             </span>
           </div>
-        </button>
 
-        {/* Quiet Bottom Control Hint Line */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-2 z-10 flex justify-center">
-          <div
-            className="px-6 py-0.5 text-[12.5px] font-serif text-[#E8DEC8]/88 whitespace-nowrap"
-            style={{
-              background:
-                'linear-gradient(90deg, transparent 0%, rgba(10,8,12,0.8) 20%, rgba(10,8,12,0.8) 80%, transparent 100%)',
-            }}
+          {/* Fixed Top-Right Quick Return Button */}
+          <button
+            type="button"
+            disabled={paused}
+            onClick={handleReturnClick}
+            className="gothic-iron-btn gothic-iron-btn-blood absolute top-3.5 right-4 z-20 px-4 py-2 text-[13px] font-serif font-bold tracking-wide disabled:opacity-60 disabled:pointer-events-none"
           >
-            <strong className="text-[#FDE68A] font-mono-num">WASD</strong> 走上阶梯 ·{' '}
-            <strong className="text-[#FDE68A] font-mono-num">E / 点击神像</strong> 开启专属天赋树 ·{' '}
-            <strong className="text-[#FDE68A] font-mono-num">Esc</strong> 返回余烬圣所
+            [Esc] 返回余烬圣所
+          </button>
+
+          {/* Three Towering Interactive Altars & Bronze Diamond Nameplates */}
+          <div className="absolute inset-0 z-10">
+            {SHRINE_ALTARS.map((altar) => {
+              const st = altarStats[altar.origin];
+              const isNear = nearestOrigin === altar.origin;
+              const isHover = !paused && hoveredOrigin === altar.origin;
+              const isActive = isNear || isHover;
+
+              return (
+                <button
+                  key={altar.origin}
+                  type="button"
+                  disabled={paused}
+                  aria-label={`${altar.label}（${st.unlockedNodes}/${st.totalNodes}）`}
+                  onMouseEnter={() => {
+                    if (!pausedRef.current) setHoveredOrigin(altar.origin);
+                  }}
+                  onMouseLeave={() => setHoveredOrigin((cur) => (cur === altar.origin ? null : cur))}
+                  onFocus={() => {
+                    if (!pausedRef.current) setHoveredOrigin(altar.origin);
+                  }}
+                  onBlur={() => setHoveredOrigin((cur) => (cur === altar.origin ? null : cur))}
+                  onClick={() => {
+                    if (pausedRef.current) return;
+                    soundEngine.playUiClick();
+                    onSelectOrigin(altar.origin);
+                  }}
+                  style={{
+                    left: `${(altar.x / SCENE_W) * 100}%`,
+                    top: `${(altar.y / SCENE_H) * 100}%`,
+                  }}
+                  className="group absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C97D] rounded-[4px] disabled:pointer-events-none"
+                >
+                  {/* Floating Black-Gold Scroll Prompt ([E] highlighted) */}
+                  <div
+                    className={`pointer-events-none absolute left-1/2 -translate-x-1/2 -top-9 z-30 transition-all duration-150 ${
+                      isActive && !paused
+                        ? 'opacity-100 translate-y-0'
+                        : 'opacity-0 translate-y-1.5'
+                    }`}
+                  >
+                    <div
+                      className="relative flex items-center gap-2 px-5 py-1 whitespace-nowrap"
+                      style={{
+                        background:
+                          'linear-gradient(90deg, rgba(16,12,10,0) 0%, rgba(18,13,11,0.96) 18%, rgba(18,13,11,0.96) 82%, rgba(16,12,10,0) 100%)',
+                      }}
+                    >
+                      <div
+                        className="pointer-events-none absolute inset-x-0 top-0 h-[1px]"
+                        style={{
+                          background: `linear-gradient(90deg, transparent 0%, ${altar.color} 50%, transparent 100%)`,
+                        }}
+                      />
+                      <span className="inline-flex items-center justify-center min-w-[22px] h-[22px] px-1.5 text-[13px] font-mono-num font-bold rounded-[2px] bg-gradient-to-b from-[#FDE68A] to-[#C89B49] text-[#140E08] border border-[#0B0A0D] shadow-[0_0_8px_rgba(245,194,102,0.55)]">
+                        E
+                      </span>
+                      <span className="text-sm font-serif font-bold tracking-wide text-[#F3DFB6]">
+                        感应{altar.label}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Colossal Statue Graphic */}
+                  <div
+                    className={`transition-transform duration-150 ${
+                      isActive ? '-translate-y-1.5 scale-[1.04]' : 'group-hover:-translate-y-0.5'
+                    }`}
+                    style={{
+                      filter: isActive
+                        ? `drop-shadow(0 0 22px rgba(${altar.glowRgba}, 0.72)) drop-shadow(0 6px 14px rgba(0,0,0,0.95))`
+                        : 'drop-shadow(0 6px 14px rgba(0,0,0,0.92))',
+                    }}
+                  >
+                    {altar.origin === 'divine' ? (
+                      <DivineAngelStatueSvg active={isActive} />
+                    ) : altar.origin === 'demon' ? (
+                      <DemonLordStatueSvg active={isActive} />
+                    ) : (
+                      <BeastKingStatueSvg active={isActive} />
+                    )}
+                  </div>
+
+                  {/* Antique-Bronze Diamond Nameplate in front of each altar */}
+                  <div className="relative -mt-2">
+                    <div
+                      className="relative px-7 py-2 transition-all duration-150 whitespace-nowrap"
+                      style={{
+                        background:
+                          'linear-gradient(180deg, rgba(44,30,20,0.96) 0%, rgba(20,14,11,0.98) 100%)',
+                        border: `1.5px solid ${isActive ? altar.color : '#8C6D46'}`,
+                        clipPath:
+                          'polygon(14px 0%, calc(100% - 14px) 0%, 100% 50%, calc(100% - 14px) 100%, 14px 100%, 0% 50%)',
+                        boxShadow: isActive
+                          ? `0 0 18px rgba(${altar.glowRgba}, 0.45), inset 0 1px 0 rgba(255,244,214,0.35)`
+                          : '0 6px 16px rgba(0,0,0,0.85), inset 0 1px 0 rgba(235,204,148,0.22)',
+                      }}
+                    >
+                      <span
+                        className="font-serif font-bold text-[15px] tracking-wider"
+                        style={{ color: isActive ? '#FFF5D6' : altar.color }}
+                      >
+                        {altar.label}
+                      </span>
+                      <span className="ml-1.5 font-mono-num text-[14px] text-[#E8DEC8] font-semibold">
+                        ({st.unlockedNodes}/{st.totalNodes})
+                      </span>
+                    </div>
+
+                    {/* Breathing Dark-Gold Corner Badge when nodes in this origin can be upgraded */}
+                    {st.upgradeable > 0 && (
+                      <span
+                        className="camp-badge-breathe absolute -top-2 -right-2 min-w-[22px] h-[22px] px-1 flex items-center justify-center text-[12px] font-mono-num font-bold text-[#FEF3C7] rounded-[3px] border border-[#FDE68A] bg-gradient-to-b from-[#784915] to-[#2e1808] z-20"
+                        title={`可解锁或升级 ${st.upgradeable} 个节点`}
+                      >
+                        {st.upgradeable}
+                      </span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Bottom-Center Plaza Double-Line Bronze Diamond Exit Stele Button */}
+          <button
+            type="button"
+            disabled={paused}
+            onClick={handleReturnClick}
+            className="group absolute bottom-9 left-1/2 -translate-x-1/2 z-20 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F2C97D] disabled:opacity-60 disabled:pointer-events-none"
+          >
+            <div
+              className="relative px-10 py-2.5 transition-all duration-150 group-hover:scale-[1.04]"
+              style={{
+                background:
+                  'linear-gradient(180deg, rgba(46,32,22,0.95) 0%, rgba(18,13,11,0.98) 100%)',
+                border: '1.5px solid #C8A464',
+                clipPath:
+                  'polygon(18px 0%, calc(100% - 18px) 0%, 100% 50%, calc(100% - 18px) 100%, 18px 100%, 0% 50%)',
+                boxShadow:
+                  'inset 0 0 0 2px #0A080C, inset 0 0 0 3px rgba(200,164,100,0.52), 0 8px 26px rgba(0,0,0,0.9)',
+              }}
+            >
+              <span className="font-serif font-bold text-[15px] text-[#F3DFB6] group-hover:text-[#FFF5D6] tracking-[0.18em] pl-[0.18em] whitespace-nowrap">
+                返回余烬圣所
+              </span>
+            </div>
+          </button>
+
+          {/* Quiet Bottom Control Hint Line */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-2 z-10 flex justify-center">
+            <div
+              className="px-6 py-0.5 text-[12.5px] font-serif text-[#E8DEC8]/88 whitespace-nowrap"
+              style={{
+                background:
+                  'linear-gradient(90deg, transparent 0%, rgba(10,8,12,0.8) 20%, rgba(10,8,12,0.8) 80%, transparent 100%)',
+              }}
+            >
+              <strong className="text-[#FDE68A] font-mono-num">WASD</strong> 走上阶梯 ·{' '}
+              <strong className="text-[#FDE68A] font-mono-num">E / 点击神像</strong> 开启专属天赋树 ·{' '}
+              <strong className="text-[#FDE68A] font-mono-num">Esc</strong> 返回余烬圣所
+            </div>
           </div>
         </div>
       </div>

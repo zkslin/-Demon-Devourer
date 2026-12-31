@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useMemo, useState } from 'react';
 import { Flame, Lock, Shield, Skull, Sword } from 'lucide-react';
 import { soundEngine } from '../game/audio';
+import { getGearRaritySpec } from '../game/rarityConfig';
 import {
   BUILD_TAG_META,
   GEAR_SLOT_LABELS,
@@ -63,50 +64,51 @@ export function resolveAnvilRarityVisual(gear: LootGear): {
   inkText: string;
   isForbidden: boolean;
 } {
+  const spec = getGearRaritySpec(gear.rarity);
   const lv = gear.enhanceLevel ?? 0;
   const isForbidden =
     gear.rarity === 'cursed' &&
-    (lv >= 3 || /猩红|血|忌|锯|灾|噬/.test(gear.name) || gear.corruption >= 14);
+    (lv >= 3 || /猩红|血|忌|锯|灾|噬/.test(gear.name));
 
   if (isForbidden) {
     return {
-      border: '#D92626',
-      glow: 'rgba(217, 38, 38, 0.42)',
-      label: '传说禁忌',
-      inkText: '#7D1212',
+      border: spec.color,
+      glow: 'rgba(255, 42, 75, 0.45)',
+      label: '神话·禁忌',
+      inkText: '#8A1224',
       isForbidden: true,
     };
   }
   switch (gear.rarity) {
     case 'cursed':
       return {
-        border: '#D9822B',
-        glow: 'rgba(217, 130, 43, 0.36)',
-        label: '暗金魔器',
+        border: spec.borderColor,
+        glow: 'rgba(255, 215, 0, 0.36)',
+        label: `${spec.zhName}·魔器`,
         inkText: '#8A4810',
         isForbidden: false,
       };
     case 'epic':
       return {
-        border: '#8A4FFF',
-        glow: 'rgba(138, 79, 255, 0.36)',
-        label: '史诗',
+        border: spec.color,
+        glow: 'rgba(163, 73, 255, 0.36)',
+        label: spec.zhName,
         inkText: '#4F249E',
         isForbidden: false,
       };
     case 'rare':
       return {
-        border: '#4B8CE8',
-        glow: 'rgba(75, 140, 232, 0.3)',
-        label: '精良',
-        inkText: '#1F4B8A',
+        border: spec.color,
+        glow: 'rgba(56, 152, 255, 0.32)',
+        label: spec.zhName,
+        inkText: '#1B5FB8',
         isForbidden: false,
       };
     default:
       return {
-        border: '#6E747E',
-        glow: 'rgba(138, 146, 160, 0.22)',
-        label: '凡品',
+        border: spec.borderColor,
+        glow: 'rgba(168, 176, 184, 0.22)',
+        label: spec.zhName,
         inkText: '#3A3E45',
         isForbidden: false,
       };
@@ -1165,7 +1167,8 @@ export const AnvilWorkshopPanel: React.FC<AnvilWorkshopPanelProps> = ({
                           {curLv > 0 ? ` +${curLv}` : ''}
                         </h3>
                         <span className="text-[13px] font-serif text-[#5C3F23]">
-                          {GEAR_SLOT_LABELS[gear.slot]} · {rv.label}（{rInfo.label}）
+                          {GEAR_SLOT_LABELS[gear.slot]} ·{' '}
+                          {rv.label === rInfo.label ? rv.label : `${rv.label}（${rInfo.label}）`}
                         </span>
                       </div>
                       <div className="text-[13.5px] font-mono-num text-[#3D2716] mt-0.5 flex flex-wrap items-center gap-x-4 gap-y-0.5">
