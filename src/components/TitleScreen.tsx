@@ -326,53 +326,56 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   // 2) Title settings / exit / build picker modals
   // 3) Sanctuary in-place modal
   // 4) Full-screen sub-scene (三源祭坛殿堂 / 铁砧工坊) fades back to Sanctuary
+  const escapeHandlerRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  escapeHandlerRef.current = (e: KeyboardEvent) => {
+    if (e.code !== 'Escape') return;
+    if (showPactAltarOverlay) {
+      e.preventDefault();
+      soundEngine.playUiClick();
+      setShowPactAltarOverlay(false);
+      return;
+    }
+    if (showTitleSettings) {
+      e.preventDefault();
+      soundEngine.playUiClick();
+      setShowTitleSettings(false);
+      return;
+    }
+    if (showExitModal) {
+      e.preventDefault();
+      soundEngine.playUiClick();
+      setShowExitModal(false);
+      return;
+    }
+    if (activeModal !== null) {
+      e.preventDefault();
+      soundEngine.playUiClick();
+      closeActiveModal();
+      return;
+    }
+    if (shrineOriginModal !== null) {
+      e.preventDefault();
+      soundEngine.playUiClick();
+      setShrineOriginModal(null);
+      return;
+    }
+    if (activeSubScene !== null) {
+      e.preventDefault();
+      closeSubSceneToSanctuary();
+      return;
+    }
+    if (showBuildPicker) {
+      e.preventDefault();
+      soundEngine.playUiClick();
+      setShowBuildPicker(false);
+    }
+  };
+
   useEffect(() => {
-    const onEsc = (e: KeyboardEvent) => {
-      if (e.code !== 'Escape') return;
-      if (showPactAltarOverlay) {
-        e.preventDefault();
-        soundEngine.playUiClick();
-        setShowPactAltarOverlay(false);
-        return;
-      }
-      if (showTitleSettings) {
-        e.preventDefault();
-        soundEngine.playUiClick();
-        setShowTitleSettings(false);
-        return;
-      }
-      if (showExitModal) {
-        e.preventDefault();
-        soundEngine.playUiClick();
-        setShowExitModal(false);
-        return;
-      }
-      if (activeModal !== null) {
-        e.preventDefault();
-        soundEngine.playUiClick();
-        closeActiveModal();
-        return;
-      }
-      if (shrineOriginModal !== null) {
-        e.preventDefault();
-        soundEngine.playUiClick();
-        setShrineOriginModal(null);
-        return;
-      }
-      if (activeSubScene !== null) {
-        e.preventDefault();
-        closeSubSceneToSanctuary();
-        return;
-      }
-      if (showBuildPicker) {
-        e.preventDefault();
-        soundEngine.playUiClick();
-        setShowBuildPicker(false);
-      }
-    };
+    const onEsc = (e: KeyboardEvent) => escapeHandlerRef.current(e);
     window.addEventListener('keydown', onEsc);
     return () => window.removeEventListener('keydown', onEsc);
-  });
+  }, []);
 
   const singleStationMeta: Record<
     Exclude<CampStationId, 'depart' | 'exit'>,
