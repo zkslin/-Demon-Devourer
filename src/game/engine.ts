@@ -75,6 +75,7 @@ import {
   FloatingText,
   GameScreen,
   GearMechanismKey,
+  GearRarity,
   GroundCrackDecal,
   HudSnapshot,
   LoadoutSlot,
