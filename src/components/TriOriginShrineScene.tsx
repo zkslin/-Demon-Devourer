@@ -4,6 +4,7 @@ import { soundEngine } from '../game/audio';
 import {
   getAltarNodeCost,
   getAltarNodeLevel,
+  TRI_ORIGIN_ALTARS,
   TRI_ORIGIN_NODES,
 } from '../game/data';
 import { MetaProgression, OriginId } from '../game/types';
@@ -13,6 +14,8 @@ const SCENE_H = 720;
 const HERO_SPAWN = { x: 640, y: 548 };
 const PLAYER_SPEED = 245;
 const INTERACT_RANGE = 112;
+const BEAST_ACCENT = TRI_ORIGIN_ALTARS.beast.accent;
+const BEAST_GLOW_RGB = '132, 150, 91';
 
 interface ShrineAltarDef {
   origin: OriginId;
@@ -56,8 +59,8 @@ const SHRINE_ALTARS: ShrineAltarDef[] = [
     origin: 'beast',
     label: '兽王传承',
     english: 'Beastlord Legacy',
-    color: '#2EC4B6',
-    glowRgba: '46, 196, 182',
+    color: BEAST_ACCENT,
+    glowRgba: BEAST_GLOW_RGB,
     x: 1006,
     y: 294,
     interactX: 980,
@@ -80,7 +83,7 @@ const SHRINE_CANDLES = [
 const SHRINE_CONDUITS = [
   { glowRgba: '242, 201, 125', sx: 300, sy: 444, cx: 430, cy: 500, ex: 640, ey: 548, phase: 0 },
   { glowRgba: '230, 46, 46', sx: 640, sy: 416, cx: 640, cy: 482, ex: 640, ey: 548, phase: 2.1 },
-  { glowRgba: '46, 196, 182', sx: 980, sy: 444, cx: 850, cy: 500, ex: 640, ey: 548, phase: 4.2 },
+  { glowRgba: BEAST_GLOW_RGB, sx: 980, sy: 444, cx: 850, cy: 500, ex: 640, ey: 548, phase: 4.2 },
 ] as const;
 
 const SHRINE_STAIR_RECTS = [
@@ -214,7 +217,7 @@ function buildShrineBackdrop(): HTMLCanvasElement {
   const windows: Array<{ x: number; y: number; w: number; h: number; color: string; cracks: number }> = [
     { x: 274, y: 170, w: 122, h: 215, color: '#F2C97D', cracks: 1 },
     { x: 640, y: 128, w: 152, h: 245, color: '#E62E2E', cracks: 2 },
-    { x: 1006, y: 170, w: 122, h: 215, color: '#2EC4B6', cracks: 3 },
+    { x: 1006, y: 170, w: 122, h: 215, color: BEAST_ACCENT, cracks: 3 },
   ];
 
   for (const win of windows) {
@@ -393,7 +396,7 @@ function buildShrineBackdrop(): HTMLCanvasElement {
   const stairs = [
     { x: 286, y: 388, w: 186, tilt: -0.06, color: '#F2C97D' },
     { x: 640, y: 362, w: 220, tilt: 0, color: '#E62E2E' },
-    { x: 994, y: 388, w: 186, tilt: 0.06, color: '#2EC4B6' },
+    { x: 994, y: 388, w: 186, tilt: 0.06, color: BEAST_ACCENT },
   ];
   for (const st of stairs) {
     ctx.save();
@@ -442,7 +445,7 @@ function buildShrineBackdrop(): HTMLCanvasElement {
   const midGlow = ctx.createRadialGradient(640, 548, 8, 640, 548, 92);
   midGlow.addColorStop(0, 'rgba(242,201,125,0.22)');
   midGlow.addColorStop(0.45, 'rgba(230,46,46,0.12)');
-  midGlow.addColorStop(0.75, 'rgba(46,196,182,0.08)');
+  midGlow.addColorStop(0.75, `rgba(${BEAST_GLOW_RGB},0.08)`);
   midGlow.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = midGlow;
   ctx.beginPath();
@@ -923,9 +926,9 @@ const BeastKingStatueSvg: React.FC<{ active: boolean }> = ({ active }) => {
     >
       <defs>
         <radialGradient id={auraId} cx="50%" cy="38%" r="52%">
-          <stop offset="0%" stopColor="#2EC4B6" stopOpacity={active ? 0.54 : 0.32} />
-          <stop offset="60%" stopColor="#1B7A72" stopOpacity={active ? 0.18 : 0.08} />
-          <stop offset="100%" stopColor="#2EC4B6" stopOpacity="0" />
+          <stop offset="0%" stopColor={BEAST_ACCENT} stopOpacity={active ? 0.54 : 0.32} />
+          <stop offset="60%" stopColor="#4E5E35" stopOpacity={active ? 0.18 : 0.08} />
+          <stop offset="100%" stopColor={BEAST_ACCENT} stopOpacity="0" />
         </radialGradient>
         <linearGradient id={stoneId} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor="#52605E" />
@@ -934,7 +937,7 @@ const BeastKingStatueSvg: React.FC<{ active: boolean }> = ({ active }) => {
         </linearGradient>
       </defs>
 
-      {/* Emerald forest rune halo */}
+      {/* Primal forest rune halo */}
       <circle cx="110" cy="96" r="88" fill={`url(#${auraId})`} />
 
       {/* Thick fur-mantled stone wolf shoulders & mane */}
@@ -948,7 +951,7 @@ const BeastKingStatueSvg: React.FC<{ active: boolean }> = ({ active }) => {
     {/* Fur ridges */}
     <path
       d="M62 114 L78 134 M158 114 L142 134 M80 144 L96 164 M140 144 L124 164"
-      stroke="#2EC4B6"
+      stroke={BEAST_ACCENT}
       strokeOpacity="0.34"
       strokeWidth="1.6"
       strokeLinecap="round"
@@ -962,9 +965,9 @@ const BeastKingStatueSvg: React.FC<{ active: boolean }> = ({ active }) => {
       strokeWidth="3"
       strokeLinejoin="round"
     />
-    {/* Glowing emerald beast eyes */}
-    <polygon points="94,88 104,92 96,95" fill="#2EC4B6" />
-    <polygon points="126,88 116,92 124,95" fill="#2EC4B6" />
+    {/* Glowing primal beast eyes */}
+    <polygon points="94,88 104,92 96,95" fill={BEAST_ACCENT} />
+    <polygon points="126,88 116,92 124,95" fill={BEAST_ACCENT} />
     {/* Stone snout & fangs */}
     <polygon points="103,108 117,108 110,117" fill="#101515" />
     <path d="M100 120 L103 128 L107 121 M113 121 L117 128 L120 120" stroke="#D8CEB6" strokeWidth="1.8" />
@@ -988,12 +991,12 @@ const BeastKingStatueSvg: React.FC<{ active: boolean }> = ({ active }) => {
       <path
         d="M-22 10 C-26 -8, -18 -20, -10 -24 C-12 -10, -8 -2, -6 10 M-6 10 C-6 -12, 0 -28, 0 -32 C0 -28, 6 -12, 6 10 M6 10 C8 -2, 12 -10, 10 -24 C18 -20, 26 -8, 22 10"
         fill="#1E2B2A"
-        stroke="#2EC4B6"
+        stroke={BEAST_ACCENT}
         strokeWidth="2.4"
         strokeLinejoin="round"
         className="camp-core-pulse"
       />
-      <ellipse cx="0" cy="10" rx="26" ry="7" fill="#162221" stroke="#2EC4B6" strokeWidth="1.8" />
+      <ellipse cx="0" cy="10" rx="26" ry="7" fill="#162221" stroke={BEAST_ACCENT} strokeWidth="1.8" />
     </g>
     </svg>
   );
@@ -1365,8 +1368,8 @@ export const TriOriginShrineScene: React.FC<TriOriginShrineSceneProps> = ({
               <span>恶魔余烬 {meta.embers}</span>
             </span>
             <span className="text-[#8C6D46]/60 text-xs" aria-hidden="true">·</span>
-            <span className="flex items-center gap-1.5 text-[13px] font-mono-num text-[#7EE8DC] whitespace-nowrap">
-              <Gem className="w-3.5 h-3.5 text-[#2EC4B6]" aria-hidden="true" />
+            <span className="flex items-center gap-1.5 text-[13px] font-mono-num text-[#C2D49A] whitespace-nowrap">
+              <Gem className="w-3.5 h-3.5 text-[#84965B]" aria-hidden="true" />
               <span>荒古兽魂 {meta.primalSouls ?? 0}</span>
             </span>
           </div>

@@ -10,6 +10,7 @@ import {
   WEAPON_META,
   WEAPON_ORDER,
 } from '../game/data';
+import { getGearRaritySpec } from '../game/rarityConfig';
 import { HudSnapshot, WeaponType } from '../game/types';
 
 interface GameHUDProps {
@@ -617,13 +618,12 @@ export const GameHUD: React.FC<GameHUDProps> = ({
       )}
 
       {/* Nearby Unidentified Gear Card */}
-      {hud.nearbyLoot && (
-        <div className="gothic-panel-bg self-center mb-16 border border-[#8C6D46] px-4 py-2.5 shadow-2xl min-w-[270px] max-w-sm">
+      {hud.nearbyLoot && (() => {
+        const lootSpec = getGearRaritySpec(hud.nearbyLoot.rarity);
+        return (
+        <div className={`gothic-panel-bg ${lootSpec.cardClass} self-center mb-16 border px-4 py-2.5 shadow-2xl min-w-[270px] max-w-sm`}>
           <div className="flex items-center justify-between gap-3">
-            <span
-              className="text-xs font-serif font-bold"
-              style={{ color: RARITY_META[hud.nearbyLoot.rarity].color }}
-            >
+            <span className={`text-xs font-serif font-bold ${lootSpec.titleClass}`}>
               未鉴定魔器 · {hud.nearbyLoot.name}
             </span>
             <span className="text-[10px] text-[#b8aa96] whitespace-nowrap">
@@ -656,7 +656,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             <span className="text-[#9e9488]">局内不可穿戴</span>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Room-Clear Dual Rewards: raised 35px above bottom Demon Ult Orb */}
       {hud.screen === 'PLAYING' && (hud.rewardAltarAvailable || hud.rewardChestAvailable) && (

@@ -270,9 +270,9 @@ const ORIGIN_LABEL: Record<OriginId, string> = {
 };
 
 const ORIGIN_COLOR: Record<OriginId, string> = {
-  divine: '#F3C969',
-  demon: '#E34A45',
-  beast: '#7BC96F',
+  divine: TRI_ORIGIN_ALTARS.divine.accent,
+  demon: TRI_ORIGIN_ALTARS.demon.accent,
+  beast: TRI_ORIGIN_ALTARS.beast.accent,
 };
 
 export function computeSanctuaryEvolution(meta: MetaProgression): SanctuaryEvolution {
@@ -689,8 +689,28 @@ export const CampGreyboxScene: React.FC<CampGreyboxSceneProps> = ({
   onInteractStation,
   onExitToTitle,
 }) => {
+  const viewportRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const backdropRef = useRef<HTMLCanvasElement | null>(null);
+  const [stageScale, setStageScale] = useState(1);
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const updateScale = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const next = Math.max(
+        0.25,
+        Math.min(rect.width / SCENE_W, rect.height / SCENE_H, 1600 / SCENE_W)
+      );
+      setStageScale(next);
+    };
+    updateScale();
+    const ro = new ResizeObserver(updateScale);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const playerRef = useRef({
     x: HERO_SPAWN.x,
     y: HERO_SPAWN.y,
@@ -860,6 +880,9 @@ export const CampGreyboxScene: React.FC<CampGreyboxSceneProps> = ({
 
   useEffect(() => {
     const clearKeys = () => keysRef.current.clear();
+    const onVisibilityChange = () => {
+      if (document.hidden) clearKeys();
+    };
 
     const onKeyDown = (e: KeyboardEvent) => {
       // Allow Tab to toggle the quick navigation menu while inside Sanctuary (not blocked by a sub-scene or in-place modal)
@@ -927,10 +950,12 @@ export const CampGreyboxScene: React.FC<CampGreyboxSceneProps> = ({
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', clearKeys);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', clearKeys);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [paused]);
 
@@ -942,6 +967,13 @@ export const CampGreyboxScene: React.FC<CampGreyboxSceneProps> = ({
       setQuickNavOpen(false);
     }
   }, [paused]);
+
+  // Release offscreen backdrop canvas on unmount
+  useEffect(() => {
+    return () => {
+      backdropRef.current = null;
+    };
+  }, []);
 
   const triggerStationId = (id: CampStationId) => {
     soundEngine.playUiClick();
@@ -968,11 +1000,25 @@ export const CampGreyboxScene: React.FC<CampGreyboxSceneProps> = ({
     if (!backdropRef.current) {
       backdropRef.current = buildSanctuaryBackdrop();
     }
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!ctx) return;
+
+    const edgeVig = ctx.createRadialGradient(
+      SCENE_W / 2,
+      SCENE_H * 0.5,
+      360,
+      SCENE_W / 2,
+      SCENE_H * 0.5,
+      780
+    );
+    edgeVig.addColorStop(0, 'rgba(0,0,0,0)');
+    edgeVig.addColorStop(1, 'rgba(5,4,7,0.7)');
 
     let rafId = 0;
     let lastTime = performance.now();
 
-    const draw = (ctx: CanvasRenderingContext2D, nowSec: number, dt: number) => {
+    const draw = (nowSec: number, dt: number) => {
       ctx.clearRect(0, 0, SCENE_W, SCENE_H);
 
       if (backdropRef.current) {
@@ -1117,9 +1163,9 @@ export const CampGreyboxScene: React.FC<CampGreyboxSceneProps> = ({
       // Central tri-color rotating resonance arcs at Stage 5
       if (evo.hasSealBarrier) {
         const arcs: Array<{ color: string; offset: number }> = [
-          { color: '#F3C969', offset: 0 },
-          { color: '#E34A45', offset: (Math.PI * 2) / 3 },
-          { color: '#7BC96F', offset: (Math.PI * 4) / 3 },
+          { color: ORIGIN_COLOR.divine, offset: 0 },
+          { color: ORIGIN_COLOR.demon, offset: (Math.PI * 2) / 3 },
+          { color: ORIGIN_COLOR.beast, offset: (Math.PI * 4) / 3 },
         ];
         for (const arc of arcs) {
           const start = nowSec * 0.75 + arc.offset;
@@ -1598,23 +1644,17 @@ export const CampGreyboxScene: React.FC<CampGreyboxSceneProps> = ({
         moveAngle: p.facing,
       });
 
-      // Soft outer edge vignette
-      const edgeVig = ctx.createRadialGradient(
-        SCENE_W / 2,
-        SCENE_H * 0.5,
-        360,
-        SCENE_W / 2,
-        SCENE_H * 0.5,
-        780
-      );
-      edgeVig.addColorStop(0, 'rgba(0,0,0,0)');
-      edgeVig.addColorStop(1, 'rgba(5,4,7,0.7)');
+      // Soft outer edge vignette (pre-cached gradient)
       ctx.fillStyle = edgeVig;
       ctx.fillRect(0, 0, SCENE_W, SCENE_H);
     };
 
+    // Always paint one frame immediately so the scene is never blank; suspend RAF when paused
+    draw(lastTime / 1000, 0);
+    if (paused) return;
+
     const tick = (now: number) => {
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      const dt = Math.max(0, Math.min(0.05, (now - lastTime) / 1000));
       lastTime = now;
 
       if (!pausedRef.current) {
@@ -1678,33 +1718,45 @@ export const CampGreyboxScene: React.FC<CampGreyboxSceneProps> = ({
         }
       }
 
-      const canvas = canvasRef.current;
-      const ctx = canvas?.getContext('2d');
-      if (ctx) {
-        draw(ctx, now / 1000, dt);
-      }
+      draw(now / 1000, dt);
 
       rafId = requestAnimationFrame(tick);
     };
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, []);
+  }, [paused]);
 
   const activeHintStation =
     CAMP_STATIONS.find((s) => s.id === (nearestId ?? hoveredId)) ?? null;
 
   return (
     <div
+      ref={viewportRef}
       data-camp-modal="true"
       className="fixed inset-0 z-30 flex items-center justify-center bg-[#09070B] overflow-hidden"
     >
-      {/* Aspect-locked 16:9 1280×720 Ember Sanctuary Stage */}
-      <div className="relative w-full h-full max-w-[1600px] max-h-[900px] aspect-[16/9] mx-auto overflow-hidden bg-[#0F0D12]">
+      {/* Aspect-locked 16:9 1280×720 Ember Sanctuary Stage (uniformly scaled) */}
+      <div
+        className="relative overflow-hidden bg-[#0F0D12] shrink-0"
+        style={{
+          width: `${Math.round(SCENE_W * stageScale)}px`,
+          height: `${Math.round(SCENE_H * stageScale)}px`,
+        }}
+      >
+        <div
+          className="relative origin-top-left"
+          style={{
+            width: `${SCENE_W}px`,
+            height: `${SCENE_H}px`,
+            transform: `scale(${stageScale})`,
+          }}
+        >
         <canvas
           ref={canvasRef}
           width={SCENE_W}
           height={SCENE_H}
+          aria-hidden="true"
           className="absolute inset-0 w-full h-full block"
         />
 
@@ -1729,6 +1781,7 @@ export const CampGreyboxScene: React.FC<CampGreyboxSceneProps> = ({
               <button
                 key={st.id}
                 type="button"
+                disabled={paused}
                 aria-label={`${st.name}：${st.subtitle}`}
                 onMouseEnter={() => {
                   if (pausedRef.current) return;
@@ -1736,6 +1789,17 @@ export const CampGreyboxScene: React.FC<CampGreyboxSceneProps> = ({
                   setHoveredId(st.id);
                 }}
                 onMouseLeave={() => {
+                  if (hoveredRef.current?.id === st.id) {
+                    hoveredRef.current = null;
+                    setHoveredId(null);
+                  }
+                }}
+                onFocus={() => {
+                  if (pausedRef.current) return;
+                  hoveredRef.current = st;
+                  setHoveredId(st.id);
+                }}
+                onBlur={() => {
                   if (hoveredRef.current?.id === st.id) {
                     hoveredRef.current = null;
                     setHoveredId(null);
@@ -1749,7 +1813,7 @@ export const CampGreyboxScene: React.FC<CampGreyboxSceneProps> = ({
                   left: `${(st.x / SCENE_W) * 100}%`,
                   top: `${(st.y / SCENE_H) * 100}%`,
                 }}
-                className="group absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E5C58E] rounded-[4px]"
+                className="group absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E5C58E] rounded-[4px] disabled:pointer-events-none"
               >
                 {/* Floating Black-Gold Scroll Prompt ([E] highlighted) */}
                 <div
@@ -1922,6 +1986,7 @@ export const CampGreyboxScene: React.FC<CampGreyboxSceneProps> = ({
         <div className="absolute top-3.5 right-4 z-20 flex items-center gap-2">
           <button
             type="button"
+            disabled={paused}
             onClick={() => {
               if (paused) return;
               soundEngine.playUiClick();
@@ -1929,20 +1994,22 @@ export const CampGreyboxScene: React.FC<CampGreyboxSceneProps> = ({
             }}
             title="圣所快捷导航 [Tab]"
             aria-label="打开圣所快捷导航"
-            className="gothic-iron-btn flex items-center gap-1.5 px-3 py-2 text-[13px] font-serif font-semibold"
+            className="gothic-iron-btn flex items-center gap-1.5 px-3 py-2 text-[13px] font-serif font-semibold disabled:opacity-60 disabled:pointer-events-none"
           >
             <Compass className="w-4 h-4 text-[#E5C58E]" aria-hidden="true" />
             <span className="hidden sm:inline whitespace-nowrap">导航 [Tab]</span>
           </button>
           <button
             type="button"
+            disabled={paused}
             onClick={() => {
+              if (paused) return;
               soundEngine.playUiClick();
               onInteractStation('forge');
             }}
             title="强化与设置"
             aria-label="打开强化与设置"
-            className="gothic-iron-btn flex items-center gap-1.5 px-3 py-2 text-[13px] font-serif font-semibold"
+            className="gothic-iron-btn flex items-center gap-1.5 px-3 py-2 text-[13px] font-serif font-semibold disabled:opacity-60 disabled:pointer-events-none"
           >
             <Settings className="w-4 h-4 text-[#E5C58E]" aria-hidden="true" />
             <span className="hidden md:inline whitespace-nowrap">强化与设置</span>
@@ -1984,98 +2051,102 @@ export const CampGreyboxScene: React.FC<CampGreyboxSceneProps> = ({
             )}
           </div>
         </div>
+        </div>
+      </div>
 
-        {/* Translucent Dark-Gold 「圣所快捷导航菜单」 Overlay (toggled by Tab) */}
-        {quickNavOpen && !paused && (
+      {/* Translucent Dark-Gold 「圣所快捷导航菜单」 Overlay (toggled by Tab; outside transformed stage so fixed inset-0 anchors to viewport) */}
+      {quickNavOpen && !paused && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="余烬圣所快捷导航菜单"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/68 p-4 backdrop-blur-[3px]"
+          onClick={() => setQuickNavOpen(false)}
+        >
           <div
-            className="fixed inset-0 z-40 flex items-center justify-center bg-black/68 p-4 backdrop-blur-[3px]"
-            onClick={() => setQuickNavOpen(false)}
+            className="dd-quicknav-panel w-full max-w-2xl rounded-[3px] p-5 sm:p-6"
+            onClick={(e) => e.stopPropagation()}
           >
-            <div
-              className="dd-quicknav-panel w-full max-w-2xl rounded-[3px] p-5 sm:p-6"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-start justify-between gap-3 pb-3.5 mb-4 border-b border-[#8C6D46]/50">
-                <div>
-                  <h2 className="font-serif font-bold text-xl text-[#F3DFB6] tracking-wider">
-                    余烬圣所 · 快捷导航菜单
-                  </h2>
-                  <p className="text-[13px] text-[#E8DEC8]/90 mt-1">
-                    当前阶段 {evolution.stage} · {evolution.title}（{evolution.subtitle}）
-                    <span className="mx-2 text-[#8C6D46]">·</span>
-                    已点亮三源 {evolution.totalAltarPts} 点
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playUiClick();
-                    setQuickNavOpen(false);
-                  }}
-                  aria-label="关闭快捷导航"
-                  className="gothic-iron-btn p-1.5 text-[#E8DEC8]"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+            <div className="flex items-start justify-between gap-3 pb-3.5 mb-4 border-b border-[#8C6D46]/50">
+              <div>
+                <h2 className="font-serif font-bold text-xl text-[#F3DFB6] tracking-wider">
+                  余烬圣所 · 快捷导航菜单
+                </h2>
+                <p className="text-[13px] text-[#E8DEC8]/90 mt-1">
+                  当前阶段 {evolution.stage} · {evolution.title}（{evolution.subtitle}）
+                  <span className="mx-2 text-[#8C6D46]">·</span>
+                  已点亮三源 {evolution.totalAltarPts} 点
+                </p>
               </div>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playUiClick();
+                  setQuickNavOpen(false);
+                }}
+                aria-label="关闭快捷导航"
+                className="gothic-iron-btn p-1.5 text-[#E8DEC8]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {CAMP_STATIONS.map((st) => {
-                  const Icon = QUICK_NAV_ICON[st.id];
-                  const badge = stationBadges[st.id];
-                  return (
-                    <button
-                      key={st.id}
-                      type="button"
-                      onClick={() => triggerStationId(st.id)}
-                      className="gothic-stone-slot group flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-[3px] border border-[#8C6D46]/55 hover:border-[#F0C878] transition-colors text-left cursor-pointer"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span
-                          className="w-9 h-9 shrink-0 rounded-[3px] bg-[#181210] border border-[#8C6D46]/65 flex items-center justify-center"
-                          style={{ color: st.accent }}
-                        >
-                          <Icon className="w-4.5 h-4.5" />
-                        </span>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="font-serif font-bold text-[15px] text-[#F3DFB6] group-hover:text-[#FFF5D6] truncate">
-                              {st.name}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {CAMP_STATIONS.map((st) => {
+                const Icon = QUICK_NAV_ICON[st.id];
+                const badge = stationBadges[st.id];
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => triggerStationId(st.id)}
+                    className="gothic-stone-slot group flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-[3px] border border-[#8C6D46]/55 hover:border-[#F0C878] transition-colors text-left cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span
+                        className="w-9 h-9 shrink-0 rounded-[3px] bg-[#181210] border border-[#8C6D46]/65 flex items-center justify-center"
+                        style={{ color: st.accent }}
+                      >
+                        <Icon className="w-4.5 h-4.5" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-serif font-bold text-[15px] text-[#F3DFB6] group-hover:text-[#FFF5D6] truncate">
+                            {st.name}
+                          </span>
+                          {badge && (
+                            <span className="px-1.5 py-0.5 text-[11px] font-mono-num font-bold rounded-[2px] bg-[#6B461D] border border-[#E5C58E] text-[#FEF3C7]">
+                              {badge}
                             </span>
-                            {badge && (
-                              <span className="px-1.5 py-0.5 text-[11px] font-mono-num font-bold rounded-[2px] bg-[#6B461D] border border-[#E5C58E] text-[#FEF3C7]">
-                                {badge}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[12.5px] text-[#E8DEC8]/85 truncate">
-                            {st.subtitle} · {st.modeTag}
-                          </div>
+                          )}
+                        </div>
+                        <div className="text-[12.5px] text-[#E8DEC8]/85 truncate">
+                          {st.subtitle} · {st.modeTag}
                         </div>
                       </div>
-                    </button>
-                  );
-                })}
-              </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
 
-              <div className="mt-4 pt-3.5 border-t border-[#8C6D46]/40 flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-[#E8DEC8]/85">
-                <button
-                  type="button"
-                  onClick={() => triggerStationId('forge')}
-                  className="gothic-iron-btn flex items-center gap-1.5 px-3.5 py-1.5 text-[13px] font-serif"
-                >
-                  <Settings className="w-3.5 h-3.5 text-[#E5C58E]" />
-                  <span>强化与设置</span>
-                </button>
-                <span className="font-mono-num">
-                  按 <strong className="text-[#FDE68A]">Tab</strong> 或{' '}
-                  <strong className="text-[#FDE68A]">Esc</strong> 关闭导航
-                </span>
-              </div>
+            <div className="mt-4 pt-3.5 border-t border-[#8C6D46]/40 flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-[#E8DEC8]/85">
+              <button
+                type="button"
+                onClick={() => triggerStationId('forge')}
+                className="gothic-iron-btn flex items-center gap-1.5 px-3.5 py-1.5 text-[13px] font-serif"
+              >
+                <Settings className="w-3.5 h-3.5 text-[#E5C58E]" />
+                <span>强化与设置</span>
+              </button>
+              <span className="font-mono-num">
+                按 <strong className="text-[#FDE68A]">Tab</strong> 或{' '}
+                <strong className="text-[#FDE68A]">Esc</strong> 关闭导航
+              </span>
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 };

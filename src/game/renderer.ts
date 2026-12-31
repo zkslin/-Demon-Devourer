@@ -3001,6 +3001,31 @@ function drawLootDrops(ctx: CanvasRenderingContext2D, drops: LootDrop[], time: n
         ctx.stroke();
       }
 
+      // Impact shockwave ring for LEGENDARY / MYTHIC drops
+      if (dropVfx.hasImpactShockwave) {
+        const waveCycle = (time * 1.15 + d.bobPhase * 0.37) % 1;
+        const waveAlpha = (1 - waveCycle) * 0.52;
+        ctx.strokeStyle = hexToRgba(spec.borderColor, waveAlpha);
+        ctx.lineWidth = 1.4 - waveCycle * 0.8;
+        ctx.beginPath();
+        ctx.ellipse(d.x, d.y + 1, 9 + waveCycle * 16, 3.8 + waveCycle * 6.5, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Rising rarity motes for UNCOMMON+ drops
+      if (dropVfx.hasRisingMotes) {
+        const moteCount = dropVfx.hasDualLayerBeam ? 5 : dropVfx.hasBeam ? 4 : 3;
+        const riseH = dropVfx.hasBeam ? Math.min(44, dropVfx.beamHeight * 0.6) : 22;
+        for (let m = 0; m < moteCount; m++) {
+          const mt = (time * 0.85 + d.bobPhase * 0.4 + m / moteCount) % 1;
+          const mx = d.x + Math.sin(time * 3.1 + d.bobPhase + m * 2.1) * (5 + mt * 4);
+          const my = d.y - 2 - mt * riseH;
+          const ma = Math.sin(mt * Math.PI) * 0.82;
+          ctx.fillStyle = hexToRgba(m % 2 === 0 ? spec.color : spec.borderColor, ma);
+          ctx.fillRect(Math.round(mx) - 0.8, Math.round(my) - 0.8, 1.8, 1.8);
+        }
+      }
+
       // Floating orbiting gold rune diamonds for MYTHIC drops
       if (dropVfx.hasFloatingRunes) {
         for (let r = 0; r < 3; r++) {
