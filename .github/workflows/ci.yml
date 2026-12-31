@@ -24,10 +24,28 @@ jobs:
           node-version: 22
 
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: |
+          if ! npm install --no-audit --no-fund --legacy-peer-deps 2>&1 | tee /tmp/ci-install.log; then
+            tail -n 25 /tmp/ci-install.log | while IFS= read -r line; do
+              echo "::error title=npm install::$line"
+            done
+            exit 1
+          fi
 
       - name: TypeScript typecheck
-        run: npm run lint
+        run: |
+          if ! npm run lint 2>&1 | tee /tmp/ci-lint.log; then
+            head -n 30 /tmp/ci-lint.log | while IFS= read -r line; do
+              echo "::error title=tsc::$line"
+            done
+            exit 1
+          fi
 
       - name: Vite production build
-        run: npm run build
+        run: |
+          if ! npm run build 2>&1 | tee /tmp/ci-build.log; then
+            tail -n 25 /tmp/ci-build.log | while IFS= read -r line; do
+              echo "::error title=vite build::$line"
+            done
+            exit 1
+          fi
