@@ -274,6 +274,11 @@ function buildStabilizedSprite(img: HTMLImageElement, stabilizeRun: boolean): HT
   return out;
 }
 
+const ASSET_BASE = (import.meta.env.BASE_URL || '/').replace(/\/?$/, '/');
+function resolveAssetUrl(url: string): string {
+  return url.startsWith('/') ? `${ASSET_BASE}${url.slice(1)}` : url;
+}
+
 class SpriteBank {
   private sets: Record<HeroPoseDir, CachedSprite[]> = {
     back_right: [],
@@ -310,7 +315,7 @@ class SpriteBank {
           entry.ready = true;
         };
         img.onload = finalize;
-        img.src = src;
+        img.src = resolveAssetUrl(src);
         if (img.complete && img.naturalWidth > 0) {
           finalize();
         } else if (typeof img.decode === 'function') {
@@ -343,7 +348,7 @@ class SpriteBank {
       }
     };
     dImg.onload = markDeathReady;
-    dImg.src = DEATH_SHEET_URL;
+    dImg.src = resolveAssetUrl(DEATH_SHEET_URL);
     if (dImg.complete && dImg.naturalWidth > 0) {
       markDeathReady();
     } else if (typeof dImg.decode === 'function') {

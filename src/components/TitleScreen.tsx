@@ -435,7 +435,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     <div className="absolute inset-0 z-20 flex flex-col justify-between overflow-hidden bg-[#060508]">
       {/* Full-Bleed Original 「深渊远征」 Key Art Backdrop (preserves baked-in Devourer / 噬魔者 crest & full heroic vista) */}
       <img
-        src="/assets/aistudio/_________67885aaf.png"
+        src={`${import.meta.env.BASE_URL}assets/aistudio/_________67885aaf.png`}
         alt="噬魔者 · 深渊远征"
         className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-center"
       />
