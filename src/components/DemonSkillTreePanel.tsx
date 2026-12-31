@@ -151,6 +151,8 @@ const NodeGlyphSvg: React.FC<{
 
 interface TriOriginAltarPanelProps {
   meta: MetaProgression;
+  initialOrigin?: OriginId;
+  lockedOrigin?: OriginId;
   onUnlockNode: (id: AltarNodeId) => void;
   onToggleActive: (id: AltarNodeId, delta: 1 | -1) => void;
   onSavePreset: (origin: OriginId, slotIdx: 0 | 1 | 2) => void;
@@ -174,6 +176,8 @@ const PRESET_LABELS: Array<{ idx: 0 | 1 | 2; label: string }> = [
 
 export const TriOriginAltarPanel: React.FC<TriOriginAltarPanelProps> = ({
   meta,
+  initialOrigin = 'demon',
+  lockedOrigin,
   onUnlockNode,
   onToggleActive,
   onSavePreset,
@@ -182,8 +186,10 @@ export const TriOriginAltarPanel: React.FC<TriOriginAltarPanelProps> = ({
   onResetOrigin,
   onSwitchToPacts,
 }) => {
-  const [selectedOrigin, setSelectedOrigin] = useState<OriginId>('demon');
-  const [selectedId, setSelectedId] = useState<AltarNodeId>('DMN_W1');
+  const effectiveDefaultOrigin = lockedOrigin ?? initialOrigin;
+  const [selectedOriginState, setSelectedOrigin] = useState<OriginId>(effectiveDefaultOrigin);
+  const selectedOrigin = lockedOrigin ?? selectedOriginState;
+  const [selectedId, setSelectedId] = useState<AltarNodeId>(DEFAULT_NODE_BY_ORIGIN[effectiveDefaultOrigin]);
   const [confirmReset, setConfirmReset] = useState(false);
 
   const altar = TRI_ORIGIN_ALTARS[selectedOrigin];
@@ -265,54 +271,56 @@ export const TriOriginAltarPanel: React.FC<TriOriginAltarPanelProps> = ({
 
   return (
     <div className="space-y-3.5 overflow-x-hidden min-w-0">
-      {/* 1. Three Exclusive Altars Selector */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 min-w-0">
-        {ALTAR_ORIGIN_ORDER.map((origin) => {
-          const def = TRI_ORIGIN_ALTARS[origin];
-          const isCurrent = selectedOrigin === origin;
-          const cap = getOriginActivePoints(activeMap, origin);
-          const bal = meta[def.resourceKey] ?? 0;
-          return (
-            <button
-              key={origin}
-              type="button"
-              onClick={() => handleSelectOrigin(origin)}
-              className="text-left px-3.5 py-2.5 rounded-[3px] border transition-all cursor-pointer flex items-center justify-between gap-2.5 min-w-0"
-              style={{
-                borderColor: isCurrent ? def.accent : 'rgba(140,109,70,0.4)',
-                background: isCurrent
-                  ? `linear-gradient(135deg, ${def.softBg}, rgba(14,10,12,0.95))`
-                  : 'rgba(12,9,11,0.82)',
-                boxShadow: isCurrent ? `inset 0 0 20px ${def.softBg}` : undefined,
-              }}
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <OriginTotemSvg origin={origin} color={def.accent} size={24} />
-                <div className="min-w-0">
+      {/* 1. Three Exclusive Altars Selector (hidden when viewing a single locked shrine branch) */}
+      {!lockedOrigin && (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 min-w-0">
+          {ALTAR_ORIGIN_ORDER.map((origin) => {
+            const def = TRI_ORIGIN_ALTARS[origin];
+            const isCurrent = selectedOrigin === origin;
+            const cap = getOriginActivePoints(activeMap, origin);
+            const bal = meta[def.resourceKey] ?? 0;
+            return (
+              <button
+                key={origin}
+                type="button"
+                onClick={() => handleSelectOrigin(origin)}
+                className="text-left px-3.5 py-2.5 rounded-[3px] border transition-all cursor-pointer flex items-center justify-between gap-2.5 min-w-0"
+                style={{
+                  borderColor: isCurrent ? def.accent : 'rgba(140,109,70,0.4)',
+                  background: isCurrent
+                    ? `linear-gradient(135deg, ${def.softBg}, rgba(14,10,12,0.95))`
+                    : 'rgba(12,9,11,0.82)',
+                  boxShadow: isCurrent ? `inset 0 0 20px ${def.softBg}` : undefined,
+                }}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <OriginTotemSvg origin={origin} color={def.accent} size={24} />
+                  <div className="min-w-0">
+                    <div
+                      className="text-base font-serif font-bold truncate"
+                      style={{ color: isCurrent ? def.accent : '#E8DEC8' }}
+                    >
+                      {def.name}
+                    </div>
+                    <div className="text-[12px] font-mono-num text-[#E8DEC8]">
+                      {def.resourceLabel}：<span className="text-[#f3dfb6] font-bold">{bal}</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="shrink-0 text-right font-mono-num">
+                  <div className="text-[12px] text-[#E8DEC8]/85">激活容量</div>
                   <div
-                    className="text-base font-serif font-bold truncate"
-                    style={{ color: isCurrent ? def.accent : '#E8DEC8' }}
+                    className="text-sm font-bold"
+                    style={{ color: cap > 0 ? def.accent : '#b8aa96' }}
                   >
-                    {def.name}
-                  </div>
-                  <div className="text-[12px] font-mono-num text-[#E8DEC8]">
-                    {def.resourceLabel}：<span className="text-[#f3dfb6] font-bold">{bal}</span>
+                    {cap}/{ALTAR_CAPACITY_PER_ORIGIN}
                   </div>
                 </div>
-              </div>
-              <div className="shrink-0 text-right font-mono-num">
-                <div className="text-[12px] text-[#E8DEC8]/85">激活容量</div>
-                <div
-                  className="text-sm font-bold"
-                  style={{ color: cap > 0 ? def.accent : '#b8aa96' }}
-                >
-                  {cap}/{ALTAR_CAPACITY_PER_ORIGIN}
-                </div>
-              </div>
-            </button>
-          );
-        })}
-      </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* 2. Capacity, Presets & Resource Actions Bar */}
       <div

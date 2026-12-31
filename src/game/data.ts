@@ -135,8 +135,8 @@ export const WEAPON_META: Record<
 > = {
   dagger: {
     id: 'dagger',
-    name: '无光短匕',
-    shortName: '短匕',
+    name: '沉铁剑',
+    shortName: '沉铁剑',
     hotkey: '1',
     color: '#cbd5e1',
     tagline: '均衡三连 (1.0 / 1.1 / 1.5)',
@@ -176,7 +176,7 @@ export const WEAPON_ATTACKS: Record<
     combo: [
       {
         step: 'L1',
-        name: '短匕 · 轻刺',
+        name: '沉铁剑 · 轻斩',
         windup: 0.042,
         active: 0.09,
         recovery: 0.12,
@@ -190,7 +190,7 @@ export const WEAPON_ATTACKS: Record<
       },
       {
         step: 'L2',
-        name: '短匕 · 反切',
+        name: '沉铁剑 · 回锋',
         windup: 0.046,
         active: 0.09,
         recovery: 0.14,
@@ -204,7 +204,7 @@ export const WEAPON_ATTACKS: Record<
       },
       {
         step: 'L3',
-        name: '短匕 · 破喉终斩',
+        name: '沉铁剑 · 沉铁重斩',
         windup: 0.1,
         active: 0.11,
         recovery: 0.22,
@@ -1391,10 +1391,10 @@ export const RARITY_META: Record<
   GearRarity,
   { label: string; color: string; glow: string; salvage: number; flatAtk: number; corruption: number; rank: number }
 > = {
-  common: { label: '白·凡品', color: '#d6d3d1', glow: '#94a3b8', salvage: 12, flatAtk: 0, corruption: 0, rank: 1 },
-  rare: { label: '蓝·精良', color: '#60a5fa', glow: '#3b82f6', salvage: 24, flatAtk: 2, corruption: 5, rank: 2 },
-  epic: { label: '紫·史诗', color: '#c084fc', glow: '#a855f7', salvage: 40, flatAtk: 4, corruption: 12, rank: 3 },
-  cursed: { label: '暗金·魔器', color: '#f59e0b', glow: '#e11d48', salvage: 60, flatAtk: 5, corruption: 20, rank: 4 },
+  common: { label: '普通', color: '#A8B0B8', glow: '#6E757C', salvage: 12, flatAtk: 0, corruption: 0, rank: 1 },
+  rare: { label: '稀有', color: '#3898FF', glow: '#1B5FB8', salvage: 24, flatAtk: 2, corruption: 5, rank: 3 },
+  epic: { label: '史诗', color: '#A349FF', glow: '#6A22B8', salvage: 40, flatAtk: 4, corruption: 12, rank: 4 },
+  cursed: { label: '神话·魔器', color: '#FF2A4B', glow: '#FFD700', salvage: 60, flatAtk: 5, corruption: 20, rank: 6 },
 };
 
 export const GEAR_SLOT_LABELS: Record<GearSlot, string> = {
@@ -2003,7 +2003,7 @@ export const ACHIEVEMENT_POOL: AchievementDef[] = [
   {
     id: 'ach_weapon_master',
     title: '兵刃精通',
-    desc: '分别使用短匕、双爪、巨镰击败至少 1 名敌人',
+    desc: '分别使用沉铁剑、猩红双爪、深渊巨镰击败至少 1 名敌人',
     category: 'weapon',
     target: 3,
     rewardSouls: 80,
@@ -2066,7 +2066,7 @@ export const BESTIARY_DEFS: BestiaryEntryDef[] = [
     speedLabel: '中等',
     traitTitle: '基础近战',
     mechanicDesc: '挥舞锈剑发动扇形劈砍，前摇清晰，常成群巡逻。',
-    counterTip: '利用短匕或双爪连段压制硬直，看到黄光预警后侧闪反击。',
+    counterTip: '利用沉铁剑或猩红双爪连段压制硬直，看到黄光预警后侧闪反击。',
     accentColor: '#cbd5e1',
     drops: [
       { label: '恶魔余烬', chance: '100%（1颗）', color: '#fbbf24', note: '基础 6 魂，随腐蚀与贪婪倍率提升' },

@@ -707,6 +707,314 @@
     0 10px 26px rgba(0, 0, 0, 0.78);
 }
 
+/* ── Enhanced Anvil Forging Particle Burst & Screen Shake ── */
+@keyframes dd-anvil-shake-light {
+  0% { transform: translate3d(0, 0, 0); }
+  16% { transform: translate3d(-3px, 2px, 0) rotate(-0.18deg); }
+  34% { transform: translate3d(3.5px, -2px, 0) rotate(0.16deg); }
+  54% { transform: translate3d(-2px, 1.5px, 0); }
+  74% { transform: translate3d(1.5px, -1px, 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes dd-anvil-shake-heavy {
+  0% { transform: translate3d(0, 0, 0); }
+  12% { transform: translate3d(-5px, 3.5px, 0) rotate(-0.32deg); }
+  26% { transform: translate3d(5.5px, -3px, 0) rotate(0.28deg); }
+  42% { transform: translate3d(-4px, 2.5px, 0) rotate(-0.18deg); }
+  58% { transform: translate3d(3px, -1.5px, 0) rotate(0.12deg); }
+  76% { transform: translate3d(-1.5px, 1px, 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+
+@keyframes dd-anvil-flash {
+  0% {
+    opacity: 0;
+    transform: scale(0.35);
+  }
+  18% {
+    opacity: 0.96;
+    transform: scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.85);
+  }
+}
+
+@keyframes dd-anvil-shockwave {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.25);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(3.4);
+  }
+}
+
+@keyframes dd-anvil-spark-streak {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) rotate(var(--srot, 0deg)) scaleX(0.35);
+  }
+  10% {
+    opacity: 1;
+    transform: translate3d(calc(var(--sx, 60px) * 0.2), calc(var(--sy, -50px) * 0.24), 0) rotate(var(--srot, 0deg)) scaleX(1.3);
+  }
+  65% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--sx, 120px), calc(var(--sy, -80px) + var(--sgrav, 64px)), 0) rotate(calc(var(--srot, 0deg) + var(--stilt, 18deg))) scaleX(0.2);
+  }
+}
+
+@keyframes dd-anvil-ember-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(1.1);
+  }
+  14% {
+    opacity: 1;
+  }
+  72% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--ex, 90px), calc(var(--ey, -60px) + var(--egrav, 78px)), 0) scale(0.2);
+  }
+}
+
+@keyframes dd-card-forge-pulse {
+  0% {
+    box-shadow:
+      inset 0 0 0 1px rgba(58, 38, 22, 0.55),
+      inset 0 0 34px rgba(72, 44, 20, 0.36),
+      0 12px 28px rgba(0, 0, 0, 0.78);
+  }
+  20% {
+    box-shadow:
+      inset 0 0 0 2px rgba(255, 196, 86, 0.92),
+      inset 0 0 58px rgba(255, 102, 24, 0.58),
+      0 0 30px rgba(255, 118, 26, 0.55),
+      0 12px 28px rgba(0, 0, 0, 0.78);
+  }
+  100% {
+    box-shadow:
+      inset 0 0 0 1px rgba(58, 38, 22, 0.55),
+      inset 0 0 34px rgba(72, 44, 20, 0.36),
+      0 12px 28px rgba(0, 0, 0, 0.78);
+  }
+}
+
+.dd-anvil-shake-light {
+  animation: dd-anvil-shake-light 290ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.dd-anvil-shake-heavy {
+  animation: dd-anvil-shake-heavy 390ms cubic-bezier(0.18, 0.95, 0.3, 1) both;
+}
+
+.dd-anvil-flash {
+  animation: dd-anvil-flash 360ms ease-out forwards;
+}
+
+.dd-anvil-shockwave {
+  animation: dd-anvil-shockwave 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.dd-anvil-streak {
+  animation: dd-anvil-spark-streak var(--sdur, 620ms) cubic-bezier(0.14, 0.85, 0.25, 1) forwards;
+}
+
+.dd-anvil-ember {
+  animation: dd-anvil-ember-pop var(--edur, 820ms) cubic-bezier(0.18, 0.78, 0.28, 1) forwards;
+}
+
+.dd-card-forge-pulse {
+  animation: dd-card-forge-pulse 520ms ease-out both;
+}
+
+/* ── Devourer Key-Art Title Screen Theme ── */
+.dd-title-scrim {
+  background:
+    linear-gradient(
+      90deg,
+      #060508 0%,
+      #08060a 28%,
+      rgba(8, 6, 10, 0.96) 35%,
+      rgba(9, 7, 11, 0.72) 44%,
+      rgba(9, 7, 11, 0.18) 56%,
+      rgba(9, 7, 11, 0) 68%
+    ),
+    radial-gradient(ellipse 46% 62% at 22% 48%, rgba(6, 5, 8, 0.96) 0%, rgba(7, 5, 9, 0.62) 66%, transparent 100%),
+    linear-gradient(180deg, rgba(6, 5, 8, 0.68) 0%, transparent 16%, transparent 84%, rgba(6, 5, 8, 0.84) 100%);
+}
+
+.dd-title-gold-text {
+  background: linear-gradient(180deg, #fff5d6 0%, #f0cb7e 26%, #c98f3a 58%, #8f5c20 82%, #e0b05c 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter:
+    drop-shadow(0 3px 0 rgba(36, 18, 6, 0.95))
+    drop-shadow(0 6px 14px rgba(0, 0, 0, 0.92))
+    drop-shadow(0 0 18px rgba(235, 160, 56, 0.32));
+}
+
+.dd-title-primary-btn {
+  position: relative;
+  background:
+    linear-gradient(180deg, rgba(68, 36, 14, 0.82) 0%, rgba(28, 15, 8, 0.92) 52%, rgba(44, 22, 10, 0.86) 100%);
+  border: 1.5px solid #e6a94e;
+  color: #fff2cc;
+  box-shadow:
+    inset 0 0 18px rgba(255, 138, 36, 0.28),
+    inset 0 1px 0 rgba(255, 240, 198, 0.55),
+    0 0 22px rgba(255, 118, 22, 0.42),
+    0 10px 26px rgba(0, 0, 0, 0.82);
+  clip-path: polygon(22px 0%, calc(100% - 22px) 0%, 100% 50%, calc(100% - 22px) 100%, 22px 100%, 0% 50%);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), filter 180ms ease, box-shadow 180ms ease;
+  cursor: pointer;
+}
+
+.dd-title-primary-btn:hover:not(:disabled) {
+  transform: scale(1.03);
+  filter: brightness(1.16);
+  box-shadow:
+    inset 0 0 24px rgba(255, 178, 66, 0.45),
+    inset 0 1px 0 rgba(255, 248, 220, 0.8),
+    0 0 34px rgba(255, 138, 32, 0.68),
+    0 12px 30px rgba(0, 0, 0, 0.88);
+}
+
+.dd-title-primary-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.dd-title-primary-btn:disabled {
+  background: linear-gradient(180deg, rgba(36, 33, 38, 0.86) 0%, rgba(20, 18, 22, 0.92) 100%);
+  border-color: #5b5552;
+  color: #8b8378;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 6px 16px rgba(0, 0, 0, 0.65);
+  cursor: not-allowed;
+  filter: grayscale(0.75);
+}
+
+.dd-quicknav-panel {
+  background:
+    radial-gradient(ellipse 90% 60% at 50% 10%, rgba(78, 52, 32, 0.32) 0%, rgba(18, 13, 12, 0.95) 68%, rgba(10, 7, 8, 0.98) 100%);
+  border: 1.5px solid #c8a464;
+  box-shadow:
+    inset 0 0 0 1px rgba(11, 10, 13, 0.9),
+    inset 0 0 32px rgba(0, 0, 0, 0.72),
+    0 24px 64px rgba(0, 0, 0, 0.88);
+}
+
+.dd-title-menu-item {
+  position: relative;
+  color: #e6d7ba;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95);
+  transition: color 160ms ease, transform 160ms ease, text-shadow 160ms ease;
+  cursor: pointer;
+}
+
+.dd-title-menu-item:hover {
+  color: #fff2c9;
+  transform: scale(1.04);
+  text-shadow:
+    0 0 16px rgba(255, 168, 56, 0.62),
+    0 2px 10px rgba(0, 0, 0, 0.98);
+}
+
+@keyframes dd-title-ember-drift {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.8);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.9;
+  }
+  80% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate3d(var(--tdx, 22px), -180px, 0) scale(0.2);
+    opacity: 0;
+  }
+}
+
+.dd-title-ember {
+  animation: dd-title-ember-drift var(--tdur, 4.6s) ease-out infinite;
+}
+
+/* ── Unified 6-Tier Rarity Theme Variants (synced with RarityConfig) ── */
+.Card_Common {
+  border-color: #6E757C;
+  box-shadow: inset 0 0 12px rgba(168, 176, 184, 0.08);
+}
+.Title_Common {
+  color: #A8B0B8;
+}
+
+.Card_Uncommon {
+  border-color: #228B4E;
+  box-shadow: inset 0 0 14px rgba(62, 209, 120, 0.12);
+}
+.Title_Uncommon {
+  color: #3ED178;
+}
+
+.Card_Rare {
+  border-color: #1B5FB8;
+  box-shadow:
+    inset 0 0 16px rgba(56, 152, 255, 0.16),
+    0 0 12px rgba(56, 152, 255, 0.22);
+}
+.Title_Rare {
+  color: #3898FF;
+}
+
+.Card_Epic {
+  border-color: #6A22B8;
+  box-shadow:
+    inset 0 0 20px rgba(163, 73, 255, 0.2),
+    0 0 16px rgba(163, 73, 255, 0.28);
+}
+.Title_Epic {
+  color: #A349FF;
+}
+
+.Card_Legendary {
+  border-color: #CC7A00;
+  box-shadow:
+    inset 0 0 24px rgba(255, 184, 46, 0.22),
+    0 0 20px rgba(255, 184, 46, 0.34);
+}
+.Title_Legendary {
+  color: #FFB82E;
+}
+
+/* MYTHIC: crimson abyssal body + molten-gold (#FFD700) dual border */
+.Card_Mythic {
+  background: linear-gradient(180deg, rgba(64, 12, 22, 0.94) 0%, rgba(28, 7, 12, 0.98) 100%);
+  border: 2px solid #FFD700;
+  box-shadow:
+    inset 0 0 0 1px #FF2A4B,
+    inset 0 0 28px rgba(255, 42, 75, 0.28),
+    0 0 24px rgba(255, 42, 75, 0.42),
+    0 0 12px rgba(255, 215, 0, 0.32);
+}
+.Title_Mythic {
+  color: #FF2A4B;
+  text-shadow: 0 0 10px rgba(255, 215, 0, 0.45), 0 2px 4px rgba(0, 0, 0, 0.95);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .gothic-blood-wave,
   .gothic-thorn-ember,
@@ -730,7 +1038,15 @@
   .camp-badge-breathe,
   .camp-flame-flicker,
   .camp-core-pulse,
-  .camp-forge-spark {
+  .camp-forge-spark,
+  .dd-anvil-shake-light,
+  .dd-anvil-shake-heavy,
+  .dd-anvil-flash,
+  .dd-anvil-shockwave,
+  .dd-anvil-streak,
+  .dd-anvil-ember,
+  .dd-card-forge-pulse,
+  .dd-title-ember {
     animation: none !important;
   }
   .tarot-card-hovered {

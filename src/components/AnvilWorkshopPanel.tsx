@@ -1,6 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import { Flame, Lock, Shield, Skull, Sword } from 'lucide-react';
-import swordbearerPortrait from '../assets/images/ironweight_swordbearer_portrait_1798075137229.jpg';
 import { soundEngine } from '../game/audio';
 import {
   BUILD_TAG_META,
@@ -19,7 +18,6 @@ import {
   LootGear,
   MetaProgression,
 } from '../game/types';
-import { SparkBurst } from './GothicUI';
 
 export interface AnvilPendingReforge {
   gearId: string;
@@ -128,29 +126,30 @@ const GothicDiamondCorner: React.FC<{ className?: string }> = ({ className = '' 
   </svg>
 );
 
-/* Hand-drawn high-contrast inline SVG gear icon with school halo */
 export const GearHandDrawnSvg: React.FC<{
   gear: LootGear;
   className?: string;
 }> = ({ gear, className = 'w-11 h-11' }) => {
+  const gradId = useId();
   const rv = resolveAnvilRarityVisual(gear);
   const primaryTag = gear.tags[0];
   const halo = primaryTag ? BUILD_TAG_META[primaryTag].color : rv.border;
   const accent = gear.rarity === 'common' ? '#D6D8DC' : rv.border;
 
   if (gear.slot === 'weapon') {
-    const isScythe = /镰|噬|收割/.test(gear.name);
-    const isClaw = /爪|裂|刃/.test(gear.name) && !/重剑|长剑|大剑/.test(gear.name);
+    const isSwordBlade = /战刃|长剑|重剑|大剑|剑/.test(gear.name);
+    const isScythe = /镰|收割/.test(gear.name) && !isSwordBlade;
+    const isClaw = /双爪|爪/.test(gear.name) && !isSwordBlade;
     if (isScythe) {
       return (
         <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
           <defs>
-            <radialGradient id={`halo-${gear.id}`} cx="50%" cy="46%" r="50%">
+            <radialGradient id={gradId} cx="50%" cy="46%" r="50%">
               <stop offset="0%" stopColor={halo} stopOpacity="0.48" />
               <stop offset="100%" stopColor={halo} stopOpacity="0" />
             </radialGradient>
           </defs>
-          <circle cx="32" cy="32" r="28" fill={`url(#halo-${gear.id})`} />
+          <circle cx="32" cy="32" r="28" fill={`url(#${gradId})`} />
           <path d="M16 52 L44 12" stroke="#090605" strokeWidth="7" strokeLinecap="round" />
           <path d="M16 52 L44 12" stroke="#6B533B" strokeWidth="3.8" strokeLinecap="round" />
           <path
@@ -174,12 +173,12 @@ export const GearHandDrawnSvg: React.FC<{
       return (
         <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
           <defs>
-            <radialGradient id={`halo-${gear.id}`} cx="50%" cy="48%" r="50%">
+            <radialGradient id={gradId} cx="50%" cy="48%" r="50%">
               <stop offset="0%" stopColor={halo} stopOpacity="0.48" />
               <stop offset="100%" stopColor={halo} stopOpacity="0" />
             </radialGradient>
           </defs>
-          <circle cx="32" cy="32" r="28" fill={`url(#halo-${gear.id})`} />
+          <circle cx="32" cy="32" r="28" fill={`url(#${gradId})`} />
           <path d="M22 44 L14 14 C22 21, 27 31, 28 42 Z" fill="#2A262D" stroke="#090605" strokeWidth="3" strokeLinejoin="round" />
           <path d="M32 45 L32 9 C38 19, 39 32, 37 44 Z" fill="#353139" stroke="#090605" strokeWidth="3" strokeLinejoin="round" />
           <path d="M41 44 L50 16 C49 27, 47 36, 44 45 Z" fill="#2A2626" stroke="#090605" strokeWidth="3" strokeLinejoin="round" />
@@ -189,29 +188,45 @@ export const GearHandDrawnSvg: React.FC<{
         </svg>
       );
     }
+    /* Diagonal serrated greatsword icon (swords, warblades, greatswords & default weapon) */
     return (
       <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
         <defs>
-          <radialGradient id={`halo-${gear.id}`} cx="50%" cy="46%" r="50%">
-            <stop offset="0%" stopColor={halo} stopOpacity="0.52" />
+          <radialGradient id={gradId} cx="50%" cy="46%" r="50%">
+            <stop offset="0%" stopColor={halo} stopOpacity="0.54" />
             <stop offset="100%" stopColor={halo} stopOpacity="0" />
           </radialGradient>
         </defs>
-        <circle cx="32" cy="32" r="28" fill={`url(#halo-${gear.id})`} />
+        <circle cx="32" cy="32" r="28" fill={`url(#${gradId})`} />
+        {/* Serrated demonic blade body with sharp barbs */}
         <path
-          d="M49 9 L53 16 L28 41 L23 36 L44 15 Z"
-          fill="#2B2830"
+          d="M52 7 L54 15 L48 20 L49 24 L43 26 L44 30 L38 32 L39 36 L30 43 L22 35 L29 26 L33 27 L35 21 L39 22 L41 16 L45 17 Z"
+          fill="#2B262E"
           stroke="#090605"
-          strokeWidth="3.2"
+          strokeWidth="3"
           strokeLinejoin="round"
         />
-        <path d="M48 12 L27 36" stroke={accent} strokeWidth="2.4" strokeLinecap="round" />
-        <path d="M17 31 L33 47" stroke="#090605" strokeWidth="6.8" strokeLinecap="round" />
-        <path d="M17 31 L33 47" stroke="#9C7A4C" strokeWidth="3.2" strokeLinecap="round" />
+        {/* Inner glowing edge bevel */}
+        <path d="M51 9 L27 38" stroke={accent} strokeWidth="2.4" strokeLinecap="round" />
+        <path d="M47 11 L29 33" stroke="#FFF2D6" strokeOpacity="0.65" strokeWidth="0.9" strokeLinecap="round" />
+        {/* Ornate horned crossguard */}
+        <path
+          d="M16 30 L25 39 L34 48"
+          stroke="#090605"
+          strokeWidth="7.4"
+          strokeLinecap="round"
+        />
+        <path
+          d="M16 30 L25 39 L34 48"
+          stroke="#9C7A4C"
+          strokeWidth="3.4"
+          strokeLinecap="round"
+        />
+        {/* Hilt grip & pommel */}
         <path d="M12 52 L23 41" stroke="#090605" strokeWidth="7" strokeLinecap="round" />
-        <path d="M12 52 L23 41" stroke="#5E2124" strokeWidth="3.2" strokeLinecap="round" />
-        <circle cx="11" cy="53" r="3.4" fill="#8C6D46" stroke="#090605" strokeWidth="2" />
-        <circle cx="25" cy="39" r="2.6" fill={accent} stroke="#090605" strokeWidth="1" />
+        <path d="M12 52 L23 41" stroke="#6E1D23" strokeWidth="3.2" strokeLinecap="round" />
+        <circle cx="11" cy="53" r="3.4" fill="#9C7A4C" stroke="#090605" strokeWidth="2" />
+        <circle cx="25" cy="39" r="2.8" fill={accent} stroke="#090605" strokeWidth="1.2" />
       </svg>
     );
   }
@@ -220,12 +235,12 @@ export const GearHandDrawnSvg: React.FC<{
     return (
       <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
         <defs>
-          <radialGradient id={`halo-${gear.id}`} cx="50%" cy="48%" r="50%">
+          <radialGradient id={gradId} cx="50%" cy="48%" r="50%">
             <stop offset="0%" stopColor={halo} stopOpacity="0.48" />
             <stop offset="100%" stopColor={halo} stopOpacity="0" />
           </radialGradient>
         </defs>
-        <circle cx="32" cy="32" r="28" fill={`url(#halo-${gear.id})`} />
+        <circle cx="32" cy="32" r="28" fill={`url(#${gradId})`} />
         <path
           d="M17 16 L24 12 L32 16 L40 12 L47 16 L54 25 L46 31 L45 50 L32 56 L19 50 L18 31 L10 25 Z"
           fill="#242027"
@@ -245,12 +260,12 @@ export const GearHandDrawnSvg: React.FC<{
   return (
     <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
       <defs>
-        <radialGradient id={`halo-${gear.id}`} cx="50%" cy="48%" r="50%">
+        <radialGradient id={gradId} cx="50%" cy="48%" r="50%">
           <stop offset="0%" stopColor={halo} stopOpacity="0.54" />
           <stop offset="100%" stopColor={halo} stopOpacity="0" />
         </radialGradient>
       </defs>
-      <circle cx="32" cy="32" r="28" fill={`url(#halo-${gear.id})`} />
+      <circle cx="32" cy="32" r="28" fill={`url(#${gradId})`} />
       <path d="M32 8 L46 22 L42 46 L32 56 L22 46 L18 22 Z" fill="#1D1720" stroke="#090605" strokeWidth="3.2" strokeLinejoin="round" />
       <path d="M32 13 L42 24 L38 43 L32 50 L26 43 L22 24 Z" fill="#2A1E24" stroke="#C8A878" strokeWidth="1.6" strokeLinejoin="round" />
       <path d="M32 18 L39 30 L32 42 L25 30 Z" fill={accent} stroke="#090605" strokeWidth="1.8" strokeLinejoin="round" />
@@ -261,22 +276,444 @@ export const GearHandDrawnSvg: React.FC<{
   );
 };
 
-/* Inline SVG silhouette fallback if portrait fails to load */
-const SwordbearerSilhouetteFallback: React.FC = () => (
-  <svg viewBox="0 0 240 320" className="w-full h-full object-cover" aria-hidden="true">
-    <defs>
-      <radialGradient id="sb-bg" cx="50%" cy="38%" r="65%">
-        <stop offset="0%" stopColor="#4A1A1A" stopOpacity="0.65" />
-        <stop offset="100%" stopColor="#120D0B" stopOpacity="1" />
-      </radialGradient>
-    </defs>
-    <rect width="240" height="320" fill="url(#sb-bg)" />
-    <path d="M62 110 C42 150, 32 220, 26 300 L214 300 C206 218, 198 150, 178 110 Z" fill="#7E1620" stroke="#090605" strokeWidth="4" />
-    <path d="M78 106 L162 106 L152 248 L88 248 Z" fill="#1E1C21" stroke="#9C7A4C" strokeWidth="3" />
-    <circle cx="120" cy="70" r="26" fill="#E2E4E9" stroke="#090605" strokeWidth="3.5" />
-    <path d="M180 42 L192 52 L148 265 L138 256 Z" fill="#D92626" stroke="#090605" strokeWidth="3" />
-  </svg>
-);
+/* Detailed Darkest Dungeon-style full-body vector portrait of 「沉铁持剑者」 */
+const SwordbearerFullBodySvg: React.FC = () => {
+  const uid = useId();
+  const bgId = `${uid}-furnace-bg`;
+  const glowId = `${uid}-magma-glow`;
+  const bladeId = `${uid}-crimson-blade`;
+  const capeId = `${uid}-crimson-cape`;
+  const hairId = `${uid}-silver-hair`;
+
+  return (
+    <svg
+      viewBox="0 0 240 320"
+      width="100%"
+      height="100%"
+      className="block w-full h-full select-none"
+      role="img"
+      aria-label="沉铁持剑者全身立绘"
+    >
+      <defs>
+        {/* Dark-red abyssal furnace glow backdrop */}
+        <radialGradient id={bgId} cx="50%" cy="46%" r="64%">
+          <stop offset="0%" stopColor="#8F221B" stopOpacity="0.82" />
+          <stop offset="36%" stopColor="#4A1214" stopOpacity="0.88" />
+          <stop offset="74%" stopColor="#1D0B0C" stopOpacity="0.98" />
+          <stop offset="100%" stopColor="#0E0808" stopOpacity="1" />
+        </radialGradient>
+        <radialGradient id={glowId} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#FF7A29" stopOpacity="0.9" />
+          <stop offset="45%" stopColor="#E62E2E" stopOpacity="0.55" />
+          <stop offset="100%" stopColor="#E62E2E" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={bladeId} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#FF6B2B" />
+          <stop offset="42%" stopColor="#D92626" />
+          <stop offset="100%" stopColor="#5C0D14" />
+        </linearGradient>
+        <linearGradient id={capeId} x1="50%" y1="0%" x2="50%" y2="100%">
+          <stop offset="0%" stopColor="#9E1B24" />
+          <stop offset="55%" stopColor="#6B1018" />
+          <stop offset="100%" stopColor="#2B070B" />
+        </linearGradient>
+        <linearGradient id={hairId} x1="50%" y1="0%" x2="50%" y2="100%">
+          <stop offset="0%" stopColor="#F5F7FA" />
+          <stop offset="58%" stopColor="#C8CDD6" />
+          <stop offset="100%" stopColor="#7C8391" />
+        </linearGradient>
+      </defs>
+
+      {/* Crypt Furnace Background & Stone Arch */}
+      <rect width="240" height="320" fill={`url(#${bgId})`} />
+      <path
+        d="M22 320 L22 108 C22 44, 62 12, 120 12 C178 12, 218 44, 218 108 L218 320"
+        fill="none"
+        stroke="#0A0606"
+        strokeWidth="12"
+        strokeOpacity="0.82"
+      />
+      <path
+        d="M30 320 L30 112 C30 54, 66 22, 120 22 C174 22, 210 54, 210 112 L210 320"
+        fill="none"
+        stroke="#5A3A28"
+        strokeWidth="1.4"
+        strokeOpacity="0.55"
+      />
+      {/* Warm rising furnace glow rings behind shoulders */}
+      <ellipse cx="120" cy="142" rx="76" ry="86" fill={`url(#${glowId})`} opacity="0.5" />
+      <ellipse cx="120" cy="296" rx="92" ry="18" fill="#180D0B" stroke="#090605" strokeWidth="2" />
+      <ellipse cx="120" cy="294" rx="76" ry="10" fill="#2A1713" stroke="#7A5635" strokeWidth="1" strokeOpacity="0.55" />
+
+      {/* Ambient Floating Forge Embers */}
+      <g>
+        <circle cx="46" cy="218" r="2.1" fill="#FF9A3C" opacity="0.85" />
+        <circle cx="62" cy="158" r="1.5" fill="#FF6B2B" opacity="0.75" />
+        <circle cx="40" cy="126" r="1.8" fill="#FFD28A" opacity="0.65" />
+        <circle cx="192" cy="196" r="2" fill="#FF7A29" opacity="0.8" />
+        <circle cx="176" cy="242" r="1.6" fill="#FF4D29" opacity="0.75" />
+        <circle cx="198" cy="112" r="1.5" fill="#FFD28A" opacity="0.7" />
+        <circle cx="88" cy="24" r="1.3" fill="#FF8C3B" opacity="0.65" />
+      </g>
+
+      {/* Torn Flowing Crimson Cape (Rear Layer) */}
+      <path
+        d="M84 96 C56 122, 42 182, 34 278 L58 264 L66 286 L86 270 L108 282 L134 268 L156 286 L176 268 L200 282 C194 188, 180 124, 154 96 Z"
+        fill={`url(#${capeId})`}
+        stroke="#090605"
+        strokeWidth="3.2"
+        strokeLinejoin="round"
+      />
+      {/* Cape fold shading strokes */}
+      <path d="M68 124 C60 176, 56 226, 54 256" stroke="#36070B" strokeWidth="2.5" strokeLinecap="round" fill="none" />
+      <path d="M168 124 C178 176, 182 224, 186 254" stroke="#36070B" strokeWidth="2.5" strokeLinecap="round" fill="none" />
+      <path d="M92 106 L82 214" stroke="#B82A35" strokeOpacity="0.38" strokeWidth="2" strokeLinecap="round" />
+
+      {/* Heavy Armored Legs & Obsidian Greaves */}
+      {/* Left Leg */}
+      <path d="M94 206 L112 206 L108 288 L84 288 Z" fill="#1C1A1F" stroke="#090605" strokeWidth="3" strokeLinejoin="round" />
+      <path d="M89 238 L111 238 L108 250 L90 250 Z" fill="#2A262E" stroke="#9C7A4C" strokeWidth="1.4" />
+      <path d="M99 216 L96 278" stroke="#FF4A26" strokeWidth="1.5" strokeLinecap="round" opacity="0.85" />
+      {/* Left Boot */}
+      <path d="M80 280 L109 280 L110 295 L74 295 L74 288 Z" fill="#18161B" stroke="#090605" strokeWidth="2.8" strokeLinejoin="round" />
+      <path d="M77 290 L107 290" stroke="#9C7A4C" strokeWidth="1.4" />
+
+      {/* Right Leg */}
+      <path d="M128 206 L146 206 L156 288 L132 288 Z" fill="#1C1A1F" stroke="#090605" strokeWidth="3" strokeLinejoin="round" />
+      <path d="M129 238 L151 238 L150 250 L132 250 Z" fill="#2A262E" stroke="#9C7A4C" strokeWidth="1.4" />
+      <path d="M141 216 L144 278" stroke="#FF4A26" strokeWidth="1.5" strokeLinecap="round" opacity="0.85" />
+      {/* Right Boot */}
+      <path d="M131 280 L160 280 L166 288 L166 295 L130 295 Z" fill="#18161B" stroke="#090605" strokeWidth="2.8" strokeLinejoin="round" />
+      <path d="M133 290 L163 290" stroke="#9C7A4C" strokeWidth="1.4" />
+
+      {/* Crimson Waist Tabard with Gold Cross Crest & Iron Chains */}
+      <path d="M104 176 L136 176 L140 248 L120 264 L100 248 Z" fill="#8C1822" stroke="#090605" strokeWidth="2.8" strokeLinejoin="round" />
+      <path d="M108 180 L132 180 L135 244 L120 256 L105 244 Z" fill="none" stroke="#C8A878" strokeWidth="1.2" strokeOpacity="0.8" />
+      {/* Golden Cross Emblem */}
+      <path d="M120 194 L120 236 M110 208 L130 208" stroke="#F0CC82" strokeWidth="4" strokeLinecap="square" />
+      <path d="M120 194 L120 236 M110 208 L130 208" stroke="#090605" strokeWidth="1" strokeLinecap="square" />
+      {/* Hanging Iron Chains */}
+      <g stroke="#7C7780" strokeWidth="1.8" fill="none">
+        <path d="M98 182 C92 198, 90 218, 94 236" strokeDasharray="4 3" />
+        <path d="M142 182 C148 198, 150 218, 146 236" strokeDasharray="4 3" />
+      </g>
+
+      {/* Side Tassets (Hip Armor Plates) */}
+      <path d="M84 166 L104 172 L100 208 L80 200 Z" fill="#211E25" stroke="#090605" strokeWidth="2.6" strokeLinejoin="round" />
+      <path d="M86 171 L101 176 L98 202" fill="none" stroke="#9C7A4C" strokeWidth="1.4" />
+      <path d="M156 166 L136 172 L140 208 L160 200 Z" fill="#211E25" stroke="#090605" strokeWidth="2.6" strokeLinejoin="round" />
+      <path d="M154 171 L139 176 L142 202" fill="none" stroke="#9C7A4C" strokeWidth="1.4" />
+
+      {/* Heavy Obsidian-Iron Cuirass with Molten Magma Cracks */}
+      <path
+        d="M84 102 L156 102 L148 172 L120 182 L92 172 Z"
+        fill="#1F1C22"
+        stroke="#090605"
+        strokeWidth="3.2"
+        strokeLinejoin="round"
+      />
+      {/* Bronze Trim & Sculpted Breastplate Ridge */}
+      <path d="M92 108 L148 108 L141 164 L120 174 L99 164 Z" fill="#28242C" stroke="#9C7A4C" strokeWidth="1.8" strokeLinejoin="round" />
+      <path d="M120 108 L120 174" stroke="#090605" strokeWidth="2.4" />
+      <path d="M94 128 L120 138 L146 128" fill="none" stroke="#9C7A4C" strokeWidth="1.8" />
+      {/* Glowing Crimson-Orange Lava Cracks */}
+      <g strokeLinecap="round" strokeLinejoin="round" fill="none">
+        <path d="M108 118 L114 134 L106 149 L115 162" stroke="#FF4A24" strokeWidth="2.2" />
+        <path d="M132 119 L126 135 L134 148 L125 161" stroke="#FF4A24" strokeWidth="2.2" />
+        <path d="M114 134 L126 135" stroke="#FF8C2B" strokeWidth="1.6" />
+        <path d="M106 149 L101 154 M134 148 L139 154" stroke="#FF6B2B" strokeWidth="1.4" />
+      </g>
+      {/* Heavy Belt & Bronze Skull Buckle */}
+      <path d="M88 164 L152 164 L150 178 L90 178 Z" fill="#3A281A" stroke="#090605" strokeWidth="2.6" />
+      <rect x="111" y="162" width="18" height="18" rx="2" fill="#9C7A4C" stroke="#090605" strokeWidth="2.2" />
+      <circle cx="120" cy="171" r="4" fill="#D92626" stroke="#090605" strokeWidth="1.2" />
+
+      {/* Left Armored Arm & Gauntlet */}
+      <path d="M154 114 L174 122 L176 174 L160 176 L152 138 Z" fill="#1E1C21" stroke="#090605" strokeWidth="2.8" strokeLinejoin="round" />
+      <path d="M159 170 L177 170 L175 198 L158 196 Z" fill="#2A262E" stroke="#9C7A4C" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M167 176 L166 192" stroke="#FF4A24" strokeWidth="1.3" />
+
+      {/* Right Armored Arm (Holding Greatsword) */}
+      <path d="M86 114 L66 126 L62 172 L78 174 L88 138 Z" fill="#1E1C21" stroke="#090605" strokeWidth="2.8" strokeLinejoin="round" />
+
+      {/* Diagonal Blazing Serrated Crimson Greatsword (Right Hand) */}
+      <g>
+        {/* Soft crimson fire aura around blade */}
+        <path d="M40 218 L188 46" stroke="#FF3B24" strokeWidth="14" strokeLinecap="round" opacity="0.24" />
+        {/* Serrated Dragon-Tooth Blade */}
+        <path
+          d="M196 34 L188 54 L178 60 L178 69 L166 74 L166 84 L152 90 L152 100 L136 108 L136 118 L120 128 L86 170 L72 158 L108 116 L118 100 L128 102 L134 86 L144 88 L150 72 L160 74 L166 58 L176 60 L184 42 Z"
+          fill="#221C22"
+          stroke="#090605"
+          strokeWidth="2.8"
+          strokeLinejoin="round"
+        />
+        {/* Glowing Crimson Core Edge */}
+        <path d="M192 39 L84 162" stroke={`url(#${bladeId})`} strokeWidth="5.2" strokeLinecap="round" />
+        <path d="M190 41 L88 158" stroke="#FFE2B0" strokeWidth="1.4" strokeLinecap="round" opacity="0.85" />
+        {/* Ornate Horned Bronze Crossguard */}
+        <path d="M62 148 L96 178" stroke="#090605" strokeWidth="10" strokeLinecap="round" />
+        <path d="M62 148 L96 178" stroke="#9C7A4C" strokeWidth="5" strokeLinecap="round" />
+        <circle cx="79" cy="163" r="4.2" fill="#FF4D29" stroke="#090605" strokeWidth="1.5" />
+        {/* Hilt & Pommel */}
+        <path d="M48 200 L74 170" stroke="#090605" strokeWidth="9" strokeLinecap="round" />
+        <path d="M48 200 L74 170" stroke="#6E1820" strokeWidth="4.2" strokeLinecap="round" />
+        <circle cx="44" cy="204" r="5" fill="#9C7A4C" stroke="#090605" strokeWidth="2.2" />
+      </g>
+
+      {/* Right Armored Gauntlet gripping Hilt */}
+      <path d="M56 168 L79 164 L82 188 L59 194 Z" fill="#2A262E" stroke="#090605" strokeWidth="2.8" strokeLinejoin="round" />
+      <path d="M61 174 L76 171 M62 181 L77 178" stroke="#9C7A4C" strokeWidth="1.6" strokeLinecap="round" />
+
+      {/* Fierce Black-Iron Lion-Head Pauldrons (Left & Right Shoulders) */}
+      {/* Right shoulder (viewer's left) */}
+      <g>
+        <path
+          d="M52 104 L62 88 L80 84 L96 96 L94 126 L72 132 L54 118 Z"
+          fill="#221E26"
+          stroke="#090605"
+          strokeWidth="3"
+          strokeLinejoin="round"
+        />
+        <path d="M58 106 L67 94 L82 92 L90 102 L86 122 L70 124 Z" fill="#322C36" stroke="#9C7A4C" strokeWidth="1.5" strokeLinejoin="round" />
+        {/* Lion glowing crimson eyes */}
+        <path d="M66 105 L73 107 L68 110 Z" fill="#FF3B24" />
+        <path d="M82 105 L76 107 L81 110 Z" fill="#FF3B24" />
+        <path d="M68 115 L74 118 L80 115" stroke="#090605" strokeWidth="2" fill="none" />
+      </g>
+      {/* Left shoulder (viewer's right) */}
+      <g>
+        <path
+          d="M188 104 L178 88 L160 84 L144 96 L146 126 L168 132 L186 118 Z"
+          fill="#221E26"
+          stroke="#090605"
+          strokeWidth="3"
+          strokeLinejoin="round"
+        />
+        <path d="M182 106 L173 94 L158 92 L150 102 L154 122 L170 124 Z" fill="#322C36" stroke="#9C7A4C" strokeWidth="1.5" strokeLinejoin="round" />
+        <path d="M174 105 L167 107 L172 110 Z" fill="#FF3B24" />
+        <path d="M158 105 L164 107 L159 110 Z" fill="#FF3B24" />
+        <path d="M172 115 L166 118 L160 115" stroke="#090605" strokeWidth="2" fill="none" />
+      </g>
+
+      {/* Deep Crimson Layered Neck Scarf */}
+      <path
+        d="M90 88 C108 98, 132 98, 150 88 L154 106 C134 116, 106 116, 86 106 Z"
+        fill="#9E1B24"
+        stroke="#090605"
+        strokeWidth="2.8"
+        strokeLinejoin="round"
+      />
+      <path d="M92 98 C110 106, 130 106, 148 98" stroke="#5A0E16" strokeWidth="2.2" fill="none" />
+
+      {/* Head & Fierce Face */}
+      <path
+        d="M100 54 L140 54 L138 82 L120 96 L102 82 Z"
+        fill="#D9C3B0"
+        stroke="#090605"
+        strokeWidth="2.8"
+        strokeLinejoin="round"
+      />
+      {/* Heavy Darkest Dungeon brow shadow */}
+      <path d="M101 58 L139 58 L137 74 L120 71 L103 74 Z" fill="#2A1F1D" opacity="0.88" />
+      {/* Sharp determined glowing eyes */}
+      <path d="M107 67 L116 69 L109 71 Z" fill="#FFF1D6" />
+      <path d="M133 67 L124 69 L131 71 Z" fill="#FFF1D6" />
+      <circle cx="112" cy="69" r="1.4" fill="#FF4D29" />
+      <circle cx="128" cy="69" r="1.4" fill="#FF4D29" />
+      {/* Stern mouth line */}
+      <path d="M113 84 L127 83" stroke="#5E3E32" strokeWidth="1.6" strokeLinecap="round" />
+
+      {/* Fluffy Spiky Silver-White Hair */}
+      <path
+        d="M92 66 L82 54 L94 48 L88 32 L106 38 L112 20 L124 34 L136 22 L138 38 L156 32 L148 48 L160 56 L146 66 L140 56 L132 64 L124 52 L114 62 L106 54 L98 66 Z"
+        fill={`url(#${hairId})`}
+        stroke="#090605"
+        strokeWidth="2.8"
+        strokeLinejoin="round"
+      />
+      {/* Crisp hair strand ink & highlight lines */}
+      <path d="M114 28 L118 48 M132 30 L128 48 M98 42 L106 52 M146 42 L138 52" stroke="#6E7582" strokeWidth="1.4" strokeLinecap="round" />
+      <path d="M104 38 L112 26 M128 34 L134 26" stroke="#FFFFFF" strokeWidth="1.2" strokeLinecap="round" opacity="0.85" />
+    </svg>
+  );
+};
+
+type StrikeMode = 'reforge' | 'temper';
+
+interface AnvilStrikeParticle {
+  id: number;
+  kind: 'streak' | 'ember';
+  x: number;
+  y: number;
+  grav: number;
+  rot: number;
+  tilt: number;
+  len: number;
+  size: number;
+  color: string;
+  dur: number;
+  delay: number;
+}
+
+function buildStrikeParticles(seed: number, mode: StrikeMode): AnvilStrikeParticle[] {
+  const count = mode === 'temper' ? 38 : 26;
+  const palette =
+    mode === 'temper'
+      ? ['#FFFBE6', '#FFE074', '#FF9F2E', '#FF6320', '#FF3B1F']
+      : ['#FFFCEB', '#FFE488', '#FFB33B', '#FF7E26'];
+  const list: AnvilStrikeParticle[] = [];
+
+  for (let i = 0; i < count; i++) {
+    // Deterministic pseudo-random per burst seed for crisp variation without flicker
+    const s1 = Math.sin((seed * 73 + i * 19.13) * 1.37) * 43758.5453;
+    const r1 = s1 - Math.floor(s1);
+    const s2 = Math.sin((seed * 41 + i * 31.71) * 2.11) * 24634.6345;
+    const r2 = s2 - Math.floor(s2);
+    const s3 = Math.sin((seed * 97 + i * 11.97) * 0.91) * 19371.1923;
+    const r3 = s3 - Math.floor(s3);
+
+    // Fan bias upward & outward like a real hammer strike spraying across an anvil
+    const angleDeg = -170 + (i / Math.max(1, count - 1)) * 160 + (r1 - 0.5) * 34;
+    const rad = (angleDeg * Math.PI) / 180;
+    const dist =
+      mode === 'temper'
+        ? 95 + r2 * 195
+        : 75 + r2 * 145;
+    const x = Math.cos(rad) * dist;
+    const y = Math.sin(rad) * dist - (mode === 'temper' ? 28 : 16);
+    const isStreak = i % 3 !== 2;
+
+    list.push({
+      id: i,
+      kind: isStreak ? 'streak' : 'ember',
+      x,
+      y,
+      grav: 58 + r3 * 68,
+      rot: angleDeg,
+      tilt: (x >= 0 ? 1 : -1) * (16 + r3 * 24),
+      len: mode === 'temper' ? 16 + r1 * 18 : 12 + r1 * 13,
+      size: mode === 'temper' ? 3.5 + r2 * 3.5 : 3 + r2 * 2.5,
+      color: palette[Math.floor(r3 * palette.length) % palette.length],
+      dur: isStreak ? 500 + r2 * 260 : 680 + r2 * 320,
+      delay: r1 * 70,
+    });
+  }
+  return list;
+}
+
+const AnvilStrikeBurst: React.FC<{
+  strikeKey: number;
+  mode: StrikeMode;
+  className?: string;
+}> = ({ strikeKey, mode, className = '' }) => {
+  const [active, setActive] = useState<{ key: number; mode: StrikeMode } | null>(null);
+
+  useEffect(() => {
+    if (strikeKey <= 0) return;
+    setActive({ key: strikeKey, mode });
+    const t = window.setTimeout(() => setActive(null), 1080);
+    return () => window.clearTimeout(t);
+  }, [strikeKey, mode]);
+
+  const particles = useMemo(() => {
+    if (!active) return [];
+    return buildStrikeParticles(active.key, active.mode);
+  }, [active]);
+
+  if (!active) return null;
+
+  const isTemper = active.mode === 'temper';
+
+  return (
+    <span
+      key={active.key}
+      aria-hidden="true"
+      className={`pointer-events-none absolute inset-0 flex items-center justify-center overflow-visible z-40 ${className}`}
+    >
+      {/* White-hot radial hammer impact bloom */}
+      <span
+        className="dd-anvil-flash absolute rounded-full"
+        style={{
+          width: isTemper ? '220px' : '165px',
+          height: isTemper ? '220px' : '165px',
+          background: isTemper
+            ? 'radial-gradient(circle, rgba(255,250,220,0.92) 0%, rgba(255,148,38,0.62) 34%, rgba(230,52,28,0.28) 62%, transparent 78%)'
+            : 'radial-gradient(circle, rgba(255,252,228,0.85) 0%, rgba(255,180,62,0.5) 38%, rgba(217,104,24,0.16) 66%, transparent 80%)',
+        }}
+      />
+
+      {/* Primary hot-gold shockwave ring */}
+      <span
+        className="dd-anvil-shockwave absolute rounded-full"
+        style={{
+          width: isTemper ? '68px' : '54px',
+          height: isTemper ? '68px' : '54px',
+          border: `${isTemper ? '3px' : '2px'} solid ${isTemper ? '#FFE38A' : '#FDE68A'}`,
+          boxShadow: isTemper
+            ? '0 0 22px rgba(255, 118, 28, 0.9), inset 0 0 14px rgba(255, 224, 130, 0.7)'
+            : '0 0 16px rgba(255, 162, 42, 0.75)',
+        }}
+      />
+
+      {/* Secondary crimson outer ring on temper */}
+      {isTemper && (
+        <span
+          className="dd-anvil-shockwave absolute rounded-full"
+          style={{
+            width: '48px',
+            height: '48px',
+            border: '2px solid rgba(255, 86, 36, 0.85)',
+            animationDelay: '70ms',
+          }}
+        />
+      )}
+
+      {/* High-density spark streaks & gravity-arc embers */}
+      {particles.map((p) =>
+        p.kind === 'streak' ? (
+          <span
+            key={p.id}
+            className="dd-anvil-streak absolute rounded-full"
+            style={
+              {
+                width: `${p.len}px`,
+                height: isTemper ? '2.6px' : '2px',
+                background: `linear-gradient(90deg, transparent 0%, ${p.color} 55%, #FFFFFF 100%)`,
+                boxShadow: `0 0 ${isTemper ? 10 : 7}px ${p.color}`,
+                animationDelay: `${p.delay}ms`,
+                '--sx': `${p.x.toFixed(1)}px`,
+                '--sy': `${p.y.toFixed(1)}px`,
+                '--sgrav': `${p.grav.toFixed(1)}px`,
+                '--srot': `${p.rot.toFixed(1)}deg`,
+                '--stilt': `${p.tilt.toFixed(1)}deg`,
+                '--sdur': `${Math.round(p.dur)}ms`,
+              } as React.CSSProperties
+            }
+          />
+        ) : (
+          <span
+            key={p.id}
+            className="dd-anvil-ember absolute rounded-[1px]"
+            style={
+              {
+                width: `${p.size}px`,
+                height: `${p.size}px`,
+                backgroundColor: p.color,
+                boxShadow: `0 0 ${isTemper ? 12 : 8}px ${p.color}`,
+                animationDelay: `${p.delay}ms`,
+                '--ex': `${p.x.toFixed(1)}px`,
+                '--ey': `${p.y.toFixed(1)}px`,
+                '--egrav': `${p.grav.toFixed(1)}px`,
+                '--edur': `${Math.round(p.dur)}ms`,
+              } as React.CSSProperties
+            }
+          />
+        )
+      )}
+    </span>
+  );
+};
 
 export const AnvilWorkshopPanel: React.FC<AnvilWorkshopPanelProps> = ({
   meta,
@@ -297,7 +734,39 @@ export const AnvilWorkshopPanel: React.FC<AnvilWorkshopPanelProps> = ({
   onCancelHoldSalvage,
 }) => {
   const [filterSlot, setFilterSlot] = useState<FilterSlot>('all');
-  const [portraitError, setPortraitError] = useState(false);
+  const [strikeState, setStrikeState] = useState<{ seq: number; mode: StrikeMode }>({
+    seq: 0,
+    mode: 'reforge',
+  });
+  const [shakingMode, setShakingMode] = useState<StrikeMode | null>(null);
+  const shakeTimerRef = React.useRef<number | null>(null);
+
+  const fireAnvilStrike = (mode: StrikeMode) => {
+    setStrikeState((prev) => ({ seq: prev.seq + 1, mode }));
+    setShakingMode(null);
+    onTriggerSpark();
+    if (shakeTimerRef.current !== null) {
+      window.clearTimeout(shakeTimerRef.current);
+    }
+    requestAnimationFrame(() => {
+      setShakingMode(mode);
+    });
+    shakeTimerRef.current = window.setTimeout(
+      () => {
+        setShakingMode(null);
+        shakeTimerRef.current = null;
+      },
+      mode === 'temper' ? 420 : 320
+    );
+  };
+
+  useEffect(() => {
+    return () => {
+      if (shakeTimerRef.current !== null) {
+        window.clearTimeout(shakeTimerRef.current);
+      }
+    };
+  }, []);
 
   const filteredGear = useMemo(() => {
     if (filterSlot === 'all') return allGearList;
@@ -399,7 +868,15 @@ export const AnvilWorkshopPanel: React.FC<AnvilWorkshopPanelProps> = ({
   };
 
   return (
-    <div className="space-y-4 min-w-0">
+    <div
+      className={`space-y-4 min-w-0 ${
+        shakingMode === 'temper'
+          ? 'dd-anvil-shake-heavy'
+          : shakingMode === 'reforge'
+            ? 'dd-anvil-shake-light'
+            : ''
+      }`}
+    >
       {/* Top Resource & Active Stream Readout Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 bg-[#1C120E]/90 border border-[#8C6D46]/65 rounded-[3px] shadow-[inset_0_2px_10px_rgba(0,0,0,0.82)]">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[14px] font-mono-num">
@@ -571,25 +1048,15 @@ export const AnvilWorkshopPanel: React.FC<AnvilWorkshopPanelProps> = ({
             </div>
 
             {/* Central Antique-Bronze Framed Portrait Window */}
-            <div className="relative w-[178px] sm:w-[206px] aspect-[3/4] dd-portrait-frame rounded-[3px] overflow-hidden shrink-0">
-              {portraitError ? (
-                <SwordbearerSilhouetteFallback />
-              ) : (
-                <img
-                  src={swordbearerPortrait}
-                  alt="沉铁持剑者全身立绘"
-                  referrerPolicy="no-referrer"
-                  onError={() => setPortraitError(true)}
-                  className="w-full h-full object-cover object-top select-none"
-                />
-              )}
+            <div className="relative w-[184px] sm:w-[214px] h-[246px] sm:h-[285px] dd-portrait-frame rounded-[3px] overflow-hidden shrink-0">
+              <SwordbearerFullBodySvg />
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0 shadow-[inset_0_0_24px_rgba(0,0,0,0.68)]"
               />
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-[3px] border border-[#C8A878]/35"
+                className="pointer-events-none absolute inset-[3px] border border-[#C8A878]/40"
               />
             </div>
 
@@ -631,8 +1098,15 @@ export const AnvilWorkshopPanel: React.FC<AnvilWorkshopPanelProps> = ({
       </div>
 
       {/* BOTTOM INTERACTIVE AGED CREAM PARCHMENT FORGING DETAIL CARD */}
-      <div className="relative dd-parchment-card rounded-[3px] p-4 sm:p-5 min-w-0">
-        <SparkBurst burstKey={anvilSparkKey} />
+      <div
+        className={`relative dd-parchment-card rounded-[3px] p-4 sm:p-5 min-w-0 ${
+          shakingMode ? 'dd-card-forge-pulse' : ''
+        }`}
+      >
+        <AnvilStrikeBurst
+          strikeKey={strikeState.seq > 0 ? strikeState.seq : anvilSparkKey}
+          mode={strikeState.mode}
+        />
 
         {selectedEntry ? (
           (() => {
@@ -669,10 +1143,17 @@ export const AnvilWorkshopPanel: React.FC<AnvilWorkshopPanelProps> = ({
                 <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[#6B4D2B]/40">
                   <div className="flex items-center gap-3.5 min-w-0">
                     <div
-                      className="w-14 h-14 rounded-[3px] flex items-center justify-center shrink-0 dd-cell-pit"
+                      className="relative w-14 h-14 rounded-[3px] flex items-center justify-center shrink-0 dd-cell-pit"
                       style={{ border: `2px solid ${rv.border}` }}
                     >
                       <GearHandDrawnSvg gear={gear} className="w-11 h-11" />
+                      {strikeState.seq > 0 && (
+                        <AnvilStrikeBurst
+                          strikeKey={strikeState.seq}
+                          mode={strikeState.mode}
+                          className="scale-75"
+                        />
+                      )}
                     </div>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-baseline gap-2.5">
@@ -822,7 +1303,7 @@ export const AnvilWorkshopPanel: React.FC<AnvilWorkshopPanelProps> = ({
                       const res = onRollBaseReforge(gear.id);
                       if (res) {
                         soundEngine.playAnvilStrike();
-                        onTriggerSpark();
+                        fireAnvilStrike('reforge');
                         onSetPendingReforge({ gearId: gear.id, ...res });
                       }
                     }}
@@ -839,7 +1320,7 @@ export const AnvilWorkshopPanel: React.FC<AnvilWorkshopPanelProps> = ({
                       const ok = onTemperGear(gear.id);
                       if (ok) {
                         soundEngine.playAnvilStrike();
-                        onTriggerSpark();
+                        fireAnvilStrike('temper');
                       }
                     }}
                     className="gothic-iron-btn gothic-iron-btn-gold py-2.5 px-3 text-[14px] font-serif font-bold"

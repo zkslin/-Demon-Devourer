@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Volume2, VolumeX, Flame, Shield, Skull, Trophy, BookOpen, Gem, Heart, Sparkles } from 'lucide-react';
+import { Volume2, VolumeX, Flame, Shield, Skull, Trophy, BookOpen, Gem, Heart } from 'lucide-react';
 import { soundEngine } from '../game/audio';
 import { AnvilWorkshopPanel } from './AnvilWorkshopPanel';
 import { AbyssPactPanel, TriOriginAltarPanel } from './DemonSkillTreePanel';
 import { CampGreyboxScene, CampStationId } from './CampGreyboxScene';
+import { TriOriginShrineScene } from './TriOriginShrineScene';
 import {
   GothicButton,
   GothicHeading,
@@ -14,14 +15,13 @@ import {
 } from './GothicUI';
 import {
   ACHIEVEMENT_POOL,
-  ALTAR_CAPACITY_PER_ORIGIN,
-  ALTAR_ORIGIN_ORDER,
   BESTIARY_DEFS,
   FORM_META,
   getAbyssDepth,
   getAchievementProgress,
+  getAltarNodeLevel,
   getBlacksmithDialogue,
-  getOriginActivePoints,
+  TRI_ORIGIN_NODES,
   WEAPON_META,
   WEAPON_ORDER,
 } from '../game/data';
@@ -102,11 +102,16 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onResetAltarOrigin,
   onUpdateSettings,
 }) => {
-  const [showCamp, setShowCamp] = useState(false);
   const [showCampScene, setShowCampScene] = useState(false);
-  const [singleStation, setSingleStation] = useState<Exclude<CampStationId, 'depart' | 'exit'> | null>(null);
-  const [showAbyssPact, setShowAbyssPact] = useState(false);
-  const [campTab, setCampTab] = useState<'loadout' | 'skills' | 'forge' | 'achievements' | 'bestiary'>('loadout');
+  const [activeSubScene, setActiveSubScene] = useState<'altar' | 'anvil' | null>(null);
+  const [shrineOriginModal, setShrineOriginModal] = useState<OriginId | null>(null);
+  const [activeModal, setActiveModal] = useState<'blacksmith' | 'pact' | 'achievements' | 'bestiary' | 'forge' | null>(null);
+  const [showPactAltarOverlay, setShowPactAltarOverlay] = useState(false);
+  const [showTitleSettings, setShowTitleSettings] = useState(false);
+  const [showExitModal, setShowExitModal] = useState(false);
+  const [showBuildPicker, setShowBuildPicker] = useState(false);
+  const [fadeOpacity, setFadeOpacity] = useState(0);
+  const fadeTimerRef = useRef<number | null>(null);
   const [achFilter, setAchFilter] = useState<'all' | AchievementCategory>('all');
   const [selectedMonsterKind, setSelectedMonsterKind] = useState<EnemyKind>('skeleton');
   const [selectedAchId, setSelectedAchId] = useState<string | null>(null);
@@ -120,6 +125,28 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   const [salvageProgress, setSalvageProgress] = useState(0);
   const holdRafRef = useRef<number | null>(null);
   const holdStartRef = useRef<number | null>(null);
+
+  const runWithFade = (fn: () => void) => {
+    if (fadeTimerRef.current !== null) {
+      window.clearTimeout(fadeTimerRef.current);
+    }
+    setFadeOpacity(1);
+    fadeTimerRef.current = window.setTimeout(() => {
+      fn();
+      window.requestAnimationFrame(() => {
+        setFadeOpacity(0);
+      });
+      fadeTimerRef.current = null;
+    }, 250);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (fadeTimerRef.current !== null) {
+        window.clearTimeout(fadeTimerRef.current);
+      }
+    };
+  }, []);
 
   const npcDialogue = activeDialogue ?? getBlacksmithDialogue(meta);
 
@@ -193,82 +220,159 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     holdRafRef.current = requestAnimationFrame(tick);
   };
 
-  const openCamp = (tab: 'loadout' | 'skills' | 'forge' | 'achievements' | 'bestiary' = 'loadout') => {
+  const totalAltarUnlockedPts = TRI_ORIGIN_NODES.reduce(
+    (sum, node) => sum + getAltarNodeLevel(meta.altarUnlocked, node.id),
+    0
+  );
+  const hasSave =
+    meta.runsAttempted > 0 ||
+    meta.runsCompleted > 0 ||
+    meta.souls > 0 ||
+    meta.embers > 0 ||
+    (meta.celestialCrystals ?? 0) > 0 ||
+    (meta.primalSouls ?? 0) > 0 ||
+    totalAltarUnlockedPts > 0 ||
+    meta.stash.length > 0;
+
+  const enterSanctuary = () => {
     soundEngine.playUiClick();
-    setActiveDialogue(getBlacksmithDialogue(meta));
-    setSelectedChoice(null);
-    setPendingReforge(null);
-    cancelHoldSalvage();
-    setSelectedGearId(meta.loadout.weapon?.id ?? meta.stash[0]?.id ?? null);
-    setCampTab(tab);
-    setSingleStation(null);
-    setShowCamp(true);
+    runWithFade(() => {
+      setActiveDialogue(getBlacksmithDialogue(meta));
+      setSelectedChoice(null);
+      setPendingReforge(null);
+      cancelHoldSalvage();
+      setSelectedGearId(meta.loadout.weapon?.id ?? meta.stash[0]?.id ?? null);
+      setActiveSubScene(null);
+      setShrineOriginModal(null);
+      setActiveModal(null);
+      setShowPactAltarOverlay(false);
+      setShowBuildPicker(false);
+      setShowCampScene(true);
+    });
   };
 
-  const openCampGreybox = () => {
+  const exitSanctuaryToTitle = () => {
+    runWithFade(() => {
+      cancelHoldSalvage();
+      setPendingReforge(null);
+      setShowPactAltarOverlay(false);
+      setShrineOriginModal(null);
+      setActiveModal(null);
+      setActiveSubScene(null);
+      setShowCampScene(false);
+    });
+  };
+
+  const closeSubSceneToSanctuary = () => {
     soundEngine.playUiClick();
-    setActiveDialogue(getBlacksmithDialogue(meta));
-    setSelectedChoice(null);
-    setPendingReforge(null);
-    cancelHoldSalvage();
-    setSelectedGearId(meta.loadout.weapon?.id ?? meta.stash[0]?.id ?? null);
-    setShowCamp(false);
-    setSingleStation(null);
-    setShowCampScene(true);
+    runWithFade(() => {
+      cancelHoldSalvage();
+      setPendingReforge(null);
+      setShrineOriginModal(null);
+      setActiveSubScene(null);
+    });
   };
 
   const handleCampStationInteract = (station: CampStationId) => {
     if (station === 'depart') {
-      setSingleStation(null);
-      setShowCampScene(false);
-      onStartRun(selectedStartForm, selectedStartWeapon);
+      runWithFade(() => {
+        setShowPactAltarOverlay(false);
+        setActiveModal(null);
+        setActiveSubScene(null);
+        setShowCampScene(false);
+        onStartRun(selectedStartForm, selectedStartWeapon);
+      });
       return;
     }
     if (station === 'exit') {
-      setSingleStation(null);
-      setShowCampScene(false);
+      exitSanctuaryToTitle();
+      return;
+    }
+    if (station === 'altar' || station === 'anvil') {
+      runWithFade(() => {
+        cancelHoldSalvage();
+        setPendingReforge(null);
+        setActiveModal(null);
+        setShowPactAltarOverlay(false);
+        if (station === 'anvil') {
+          setSelectedGearId(meta.loadout.weapon?.id ?? meta.stash[0]?.id ?? null);
+        }
+        setActiveSubScene(station);
+      });
       return;
     }
     if (station === 'blacksmith') {
       setActiveDialogue(getBlacksmithDialogue(meta));
       setSelectedChoice(null);
     }
-    if (station === 'anvil') {
-      cancelHoldSalvage();
-      setPendingReforge(null);
-      setSelectedGearId(meta.loadout.weapon?.id ?? meta.stash[0]?.id ?? null);
-    }
-    setSingleStation(station);
+    setShowPactAltarOverlay(false);
+    setActiveModal(station);
   };
 
   const activeAbyssPacts = meta.abyssPacts ?? [];
   const abyssDepth = getAbyssDepth(activeAbyssPacts);
-  const totalAltarActivePts = ALTAR_ORIGIN_ORDER.reduce(
-    (sum, origin) => sum + getOriginActivePoints(meta.altarActive, origin),
-    0
-  );
-  const maxAltarActivePts = ALTAR_CAPACITY_PER_ORIGIN * ALTAR_ORIGIN_ORDER.length;
 
-  const closeCamp = () => {
+  const closeActiveModal = () => {
     cancelHoldSalvage();
     setPendingReforge(null);
-    if (singleStation !== null) {
-      setSingleStation(null);
-      return;
-    }
-    setShowCamp(false);
+    setShowPactAltarOverlay(false);
+    setActiveModal(null);
     setActiveDialogue(null);
     setSelectedChoice(null);
   };
 
-  const isSingleStationMode = singleStation !== null;
-  const activeModalSection: Exclude<CampStationId, 'depart' | 'exit'> =
-    singleStation ??
-    (campTab === 'skills'
-      ? 'altar'
-      : campTab === 'loadout'
-        ? 'anvil'
-        : campTab);
+  // Global Escape priority stack:
+  // 1) stacked skill-tree overlay from Abyss Pact
+  // 2) Title settings / exit / build picker modals
+  // 3) Sanctuary in-place modal
+  // 4) Full-screen sub-scene (三源祭坛殿堂 / 铁砧工坊) fades back to Sanctuary
+  useEffect(() => {
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.code !== 'Escape') return;
+      if (showPactAltarOverlay) {
+        e.preventDefault();
+        soundEngine.playUiClick();
+        setShowPactAltarOverlay(false);
+        return;
+      }
+      if (showTitleSettings) {
+        e.preventDefault();
+        soundEngine.playUiClick();
+        setShowTitleSettings(false);
+        return;
+      }
+      if (showExitModal) {
+        e.preventDefault();
+        soundEngine.playUiClick();
+        setShowExitModal(false);
+        return;
+      }
+      if (activeModal !== null) {
+        e.preventDefault();
+        soundEngine.playUiClick();
+        closeActiveModal();
+        return;
+      }
+      if (shrineOriginModal !== null) {
+        e.preventDefault();
+        soundEngine.playUiClick();
+        setShrineOriginModal(null);
+        return;
+      }
+      if (activeSubScene !== null) {
+        e.preventDefault();
+        closeSubSceneToSanctuary();
+        return;
+      }
+      if (showBuildPicker) {
+        e.preventDefault();
+        soundEngine.playUiClick();
+        setShowBuildPicker(false);
+      }
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  });
 
   const singleStationMeta: Record<
     Exclude<CampStationId, 'depart' | 'exit'>,
@@ -281,13 +385,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     },
     anvil: {
       title: '铁砧工坊 · 配装与淬火',
-      subtitle: `血坛余烬 ${meta.embers} · 恶魔余烬 ${meta.souls} · 仓库魔器 ${meta.stash.length} 件`,
+      subtitle: '深渊熔炉仍在低鸣，将魔器架上铁砧重铸锋芒。',
       maxWidth: 'max-w-[1220px]',
     },
     altar: {
-      title: '三源祭坛 · 45节点',
+      title: '三源祭坛殿堂',
       subtitle: `圣辉结晶 ${meta.celestialCrystals ?? 0} · 血坛余烬 ${meta.embers} · 荒古兽魂 ${meta.primalSouls ?? 0}`,
-      maxWidth: 'max-w-5xl',
+      maxWidth: 'max-w-6xl',
     },
     forge: {
       title: '强化与设置',
@@ -300,7 +404,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       maxWidth: 'max-w-5xl',
     },
     bestiary: {
-      title: '怪物掉落图鉴',
+      title: '怪物图鉴',
       subtitle: `已收录 ${discoveredBestiaryCount}/${BESTIARY_DEFS.length} · 总斩杀 ${totalBestiaryKills}`,
       maxWidth: 'max-w-5xl',
     },
@@ -325,270 +429,491 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   };
 
   return (
-    <div className="absolute inset-0 z-20 flex flex-col justify-between p-6 md:p-10 bg-gradient-to-r from-[#09080b]/92 via-[#09080b]/68 to-transparent">
-      {/* Top Quiet Meta Strip */}
-      <div className="flex items-center justify-between text-xs text-[#a8a29e]">
-        <div className="flex flex-wrap items-center gap-3 font-mono-num text-[#E8DEC8]">
-          <span>恶魔余烬：{meta.souls}</span>
-          <span aria-hidden="true">·</span>
-          <span className="text-[#D8B86B]">圣辉结晶：{meta.celestialCrystals ?? 0}</span>
-          <span aria-hidden="true">·</span>
-          <span className="text-[#F28C88]">血坛余烬：{meta.embers}</span>
-          <span aria-hidden="true">·</span>
-          <span className="text-[#a3b874]">荒古兽魂：{meta.primalSouls ?? 0}</span>
-          <span aria-hidden="true">·</span>
-          <span>通关：{meta.runsCompleted}</span>
-          <span aria-hidden="true">·</span>
-          <span>最高：第 {meta.bestFloor} 层</span>
+    <div className="absolute inset-0 z-20 flex flex-col justify-between overflow-hidden bg-[#060508]">
+      {/* Full-Bleed Original 「深渊远征」 Key Art Backdrop (preserves baked-in Devourer / 噬魔者 crest & full heroic vista) */}
+      <img
+        src="/assets/aistudio/_________67885aaf.png"
+        alt="噬魔者 · 深渊远征"
+        className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-center"
+      />
+
+      {/* Gentle Top & Bottom Abyssal Vignette Scrims (keeps statue, hero, viaduct & crimson eclipse 100% unobstructed) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[14%]"
+        style={{
+          background:
+            'linear-gradient(180deg, rgba(6,5,8,0.72) 0%, rgba(6,5,8,0.28) 55%, rgba(6,5,8,0) 100%)',
+        }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-[24%]"
+        style={{
+          background:
+            'linear-gradient(180deg, rgba(6,5,8,0) 0%, rgba(6,5,8,0.78) 38%, rgba(5,4,7,0.97) 68%, #050407 100%)',
+        }}
+      />
+
+      {/* Subtle Ambient Floating Forge Embers */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+        {[
+          { left: '12%', bottom: '16%', size: 3, dur: '4.8s', delay: '0s', dx: '22px' },
+          { left: '24%', bottom: '20%', size: 2.5, dur: '5.5s', delay: '1.1s', dx: '-18px' },
+          { left: '38%', bottom: '18%', size: 3, dur: '4.3s', delay: '0.6s', dx: '28px' },
+          { left: '52%', bottom: '24%', size: 2.5, dur: '5.9s', delay: '2.0s', dx: '-14px' },
+          { left: '66%', bottom: '20%', size: 2.5, dur: '4.9s', delay: '0.3s', dx: '26px' },
+          { left: '78%', bottom: '28%', size: 3, dur: '5.2s', delay: '1.7s', dx: '-22px' },
+          { left: '86%', bottom: '22%', size: 2, dur: '4.5s', delay: '2.4s', dx: '18px' },
+        ].map((e, i) => (
+          <span
+            key={i}
+            className="dd-title-ember absolute rounded-full bg-[#FFB454]"
+            style={
+              {
+                left: e.left,
+                bottom: e.bottom,
+                width: `${e.size}px`,
+                height: `${e.size}px`,
+                boxShadow: '0 0 8px #FF7A26',
+                animationDelay: e.delay,
+                '--tdur': e.dur,
+                '--tdx': e.dx,
+              } as React.CSSProperties
+            }
+          />
+        ))}
+      </div>
+
+      {/* Delicate Antique-Gold Viewport Frame & Corner Filigree */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-[10px] sm:inset-[14px] border border-[#C8A464]/32 rounded-[2px]"
+      />
+      {[
+        'top-[6px] left-[6px] sm:top-[10px] sm:left-[10px]',
+        'top-[6px] right-[6px] sm:top-[10px] sm:right-[10px] -scale-x-100',
+        'bottom-[6px] left-[6px] sm:bottom-[10px] sm:left-[10px] -scale-y-100',
+        'bottom-[6px] right-[6px] sm:bottom-[10px] sm:right-[10px] -scale-x-100 -scale-y-100',
+      ].map((pos, idx) => (
+        <svg
+          key={idx}
+          viewBox="0 0 42 42"
+          fill="none"
+          aria-hidden="true"
+          className={`pointer-events-none select-none absolute w-7 h-7 sm:w-9 sm:h-9 text-[#D8B46C]/70 ${pos}`}
+        >
+          <path d="M2 38 L2 14 C2 7, 7 2, 14 2 L38 2" stroke="currentColor" strokeWidth="1.4" />
+          <path d="M7 22 L7 11 L11 7 L22 7" stroke="currentColor" strokeWidth="0.9" strokeOpacity="0.65" />
+          <path d="M11 4 L14 11 L11 14 L4 11 Z" fill="#1A120C" stroke="currentColor" strokeWidth="1" />
+        </svg>
+      ))}
+
+      {/* Top Quiet Meta & Audio Bar */}
+      <div className="relative z-10 flex items-center justify-between px-6 sm:px-10 pt-5 sm:pt-6 text-xs">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono-num text-[#E2D4B8]/90 drop-shadow-[0_1px_5px_rgba(0,0,0,0.98)]">
+          <span>恶魔余烬 {meta.souls}</span>
+          <span aria-hidden="true" className="text-[#A88652]">·</span>
+          <span className="text-[#E5C57B]">圣辉结晶 {meta.celestialCrystals ?? 0}</span>
+          <span aria-hidden="true" className="text-[#A88652]">·</span>
+          <span className="text-[#F28C88]">血坛余烬 {meta.embers}</span>
+          <span aria-hidden="true" className="text-[#A88652]">·</span>
+          <span className="text-[#B6CA82]">荒古兽魂 {meta.primalSouls ?? 0}</span>
+          <span aria-hidden="true" className="text-[#A88652] hidden sm:inline">·</span>
+          <span className="hidden sm:inline text-[#D6C7AA]">
+            通关 {meta.runsCompleted} · 最高第 {meta.bestFloor} 层
+          </span>
         </div>
 
         <button
           type="button"
           onClick={() => onUpdateSettings({ muted: !settings.muted })}
-          className="flex items-center gap-2 px-3 py-1.5 text-xs text-[#d6d3d1] border border-[#2e2936] bg-[#131117]/90 hover:border-[#d97706] transition-colors cursor-pointer"
+          className="flex items-center gap-2 px-3 py-1.5 text-xs font-serif text-[#EAE0CC] border border-[#9E7C48]/65 bg-[#0D090B]/74 hover:border-[#F0C878] hover:text-[#FFF5D6] transition-colors cursor-pointer rounded-[2px]"
         >
           {settings.muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
           <span>{settings.muted ? '已静音' : '音效开启'}</span>
         </button>
       </div>
 
-      {/* Main Hero Lockup (Left-weighted so live animated knight & Three Sources monoliths remain visible!) */}
-      <div className="max-w-xl my-auto">
-        {/* Bespoke Inline SVG Gothic Crest */}
-        <div className="mb-4">
-          <svg
-            width="56"
-            height="56"
-            viewBox="0 0 64 64"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            aria-hidden="true"
-            className="text-[#d97706]"
-          >
-            <path d="M32 4L38 14L32 58L26 14L32 4Z" stroke="currentColor" strokeWidth="1.8" fill="#1c1917" />
-            <path d="M20 20H44" stroke="#e7e5e4" strokeWidth="2.2" strokeLinecap="square" />
-            <circle cx="16" cy="36" r="5" stroke="#eab308" strokeWidth="1.5" />
-            <circle cx="32" cy="36" r="5" stroke="#f59e0b" strokeWidth="1.5" />
-            <circle cx="48" cy="36" r="5" stroke="#ef4444" strokeWidth="1.5" />
-          </svg>
-        </div>
+      {/* Clear Center Vista showcasing baked-in Devourer / 噬魔者 logo, statue, Swordbearer, bridge & crimson eclipse */}
+      <div className="relative z-10 flex-1 pointer-events-none" />
 
-        <p className="text-xs tracking-[0.26em] text-[#d4af6e] font-serif uppercase mb-2 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
-          Demon Devourer
-        </p>
-        <GothicHeading as="h1" className="text-5xl md:text-6xl tracking-[0.08em] leading-tight mb-3">
-          噬魔者
-        </GothicHeading>
-        <p className="text-sm md:text-base text-[#d6ccb8] leading-relaxed mb-7 max-w-md drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
-          每一击都有重量，每一种力量都有自己的战斗方式。在随机地牢中读招、闪避、反击，以三源力量改写你的战斗法则。
-        </p>
+      {/* Bottom Horizontal Gothic Menu Bar aligned to the original 「深渊远征」 key art */}
+      <div className="relative z-10 w-full px-5 sm:px-10 pb-5 sm:pb-7 flex flex-col items-center gap-3">
+        {/* Retained Compact Starting Form & Weapon Toggle Right Above the Menu Bar */}
+        <button
+          type="button"
+          onClick={() => {
+            soundEngine.playUiClick();
+            setShowBuildPicker((v) => !v);
+          }}
+          className="px-4 py-1.5 border border-[#8C6D46]/55 bg-[#0B080A]/78 hover:border-[#F0C878] text-[13px] font-serif text-[#E8DEC8] hover:text-[#FFF3D6] transition-colors cursor-pointer rounded-[2px] backdrop-blur-[2px] drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]"
+        >
+          <span className="text-[#C8A878] mr-2">出征设定：</span>
+          <span style={{ color: FORM_META[selectedStartForm].accentColor }} className="font-semibold">
+            {FORM_META[selectedStartForm].name}
+          </span>
+          <span className="mx-2 text-[#9E7C48]">·</span>
+          <span style={{ color: WEAPON_META[selectedStartWeapon].color }} className="font-semibold">
+            {WEAPON_META[selectedStartWeapon].name}
+          </span>
+          <span className="ml-2 text-[11.5px] text-[#C8A878]/85">（点击切换）</span>
+        </button>
 
-        {/* Primary CTA & Camp Button */}
-        <div className="flex flex-wrap items-center gap-3 mb-6">
-          <GothicButton
-            variant="gold"
-            onClick={() => {
-              soundEngine.playUiClick();
-              onStartRun(selectedStartForm, selectedStartWeapon);
-            }}
-            className="px-8 py-3 text-sm font-serif font-bold tracking-[0.08em]"
-          >
-            开始征途{abyssDepth > 0 ? ` · 深度${abyssDepth}` : ''}
-          </GothicButton>
+        {/* Horizontal 4-Button Menu: 继续游戏 ──◆── 新的征程 ──◆── 游戏设置 ──◆── 退出游戏 */}
+        <nav
+          aria-label="主菜单"
+          className="w-full max-w-[1120px] flex flex-wrap sm:flex-nowrap items-center justify-center gap-y-2.5 gap-x-2 sm:gap-x-0"
+        >
+          {/* Left decorative diamond wing */}
+          <div aria-hidden="true" className="hidden lg:flex items-center flex-1 max-w-[92px] mr-3 opacity-85">
+            <div className="h-[1px] flex-1 bg-gradient-to-r from-transparent to-[#C8A464]" />
+            <span className="w-2 h-2 rotate-45 border border-[#E6C57A] bg-[#160F0B] ml-1.5 shrink-0" />
+          </div>
 
-          <GothicButton
-            variant={abyssDepth > 0 ? 'blood' : 'iron'}
-            onClick={() => {
-              soundEngine.playUiClick();
-              setShowAbyssPact(true);
-            }}
-            className="flex items-center gap-2 px-4 py-3 text-sm font-serif font-semibold"
+          <button
+            type="button"
+            disabled={!hasSave}
+            onClick={enterSanctuary}
+            className="dd-title-primary-btn px-10 sm:px-12 py-3 font-serif font-bold text-[19px] sm:text-[21px] tracking-[0.18em] pl-[calc(2.5rem+0.18em)] sm:pl-[calc(3rem+0.18em)] flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
           >
-            <Flame className={`w-4 h-4 ${abyssDepth > 0 ? 'text-[#FF8A2B]' : 'text-[#fbbf24]'}`} />
-            <span>深渊契约</span>
-            {abyssDepth > 0 ? (
-              <span className="px-1.5 py-0.5 text-[10px] font-bold font-mono-num bg-[#FF5400] text-[#0c0a09] rounded-[2px]">
-                {abyssDepth}级
-              </span>
-            ) : meta.runsCompleted >= 1 ? (
-              <span className="px-1.5 py-0.5 text-[10px] font-bold bg-[#C8A878] text-[#0c0a09] rounded-[2px]">
-                推荐
-              </span>
-            ) : null}
-          </GothicButton>
-
-          <GothicButton
-            variant="iron"
-            onClick={() => openCamp('skills')}
-            className="flex items-center gap-2 px-4 py-3 text-sm font-serif font-semibold"
-          >
-            <Sparkles className="w-4 h-4 text-[#D8B86B]" />
-            <span>三源祭坛</span>
-            {totalAltarActivePts > 0 && (
-              <span className="px-1.5 py-0.5 text-[10px] font-mono-num font-bold bg-[#1f1812] border border-[#D8B86B]/55 text-[#f3dfb6] rounded-[2px]">
-                {totalAltarActivePts}/{maxAltarActivePts}
+            <span>继续游戏</span>
+            {hasSave && abyssDepth > 0 && (
+              <span className="text-[12.5px] font-mono-num tracking-normal text-[#FFD58A]">
+                深度{abyssDepth}
               </span>
             )}
-          </GothicButton>
+          </button>
 
-          <GothicButton
-            variant="iron"
-            onClick={openCampGreybox}
-            className="px-5 py-3 text-sm font-serif font-medium"
-          >
-            营地整备与设置
-          </GothicButton>
+          {[
+            {
+              key: 'new',
+              label: '新的征程',
+              onClick: enterSanctuary,
+            },
+            {
+              key: 'settings',
+              label: '游戏设置',
+              onClick: () => {
+                soundEngine.playUiClick();
+                setShowTitleSettings(true);
+              },
+            },
+            {
+              key: 'exit',
+              label: '退出游戏',
+              onClick: () => {
+                soundEngine.playUiClick();
+                setShowExitModal(true);
+              },
+            },
+          ].map((item) => (
+            <React.Fragment key={item.key}>
+              <div aria-hidden="true" className="hidden sm:flex items-center flex-1 min-w-[34px] max-w-[84px] mx-2 opacity-80">
+                <div className="h-[1px] flex-1 bg-gradient-to-r from-[#8C6D46]/55 to-[#C8A464]" />
+                <span className="w-2 h-2 rotate-45 border border-[#E6C57A] bg-[#140E0A] mx-2 shrink-0" />
+                <div className="h-[1px] flex-1 bg-gradient-to-l from-[#8C6D46]/55 to-[#C8A464]" />
+              </div>
+              <button
+                type="button"
+                onClick={item.onClick}
+                className="dd-title-menu-item px-4 sm:px-5 py-2 font-serif font-semibold text-[18px] sm:text-[21px] tracking-[0.16em] pl-[calc(1rem+0.16em)] whitespace-nowrap shrink-0"
+              >
+                {item.label}
+              </button>
+            </React.Fragment>
+          ))}
 
-          <GothicButton
-            variant="iron"
-            onClick={() => openCamp(unclaimedAchCount > 0 ? 'achievements' : 'bestiary')}
-            className="flex items-center gap-2 px-4 py-3 text-sm font-serif font-medium"
-          >
-            <Trophy className="w-4 h-4 text-[#fbbf24]" />
-            <span>成就与图鉴</span>
-            {unclaimedAchCount > 0 && (
-              <>
-                <span className="ml-0.5 px-1.5 py-0.5 text-[10px] font-bold font-mono-num bg-[#E62E2E] text-white rounded-[2px]">
-                  {unclaimedAchCount}
-                </span>
-                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-[#FF1E42] ring-2 ring-[#0B0A0D]" />
-              </>
-            )}
-          </GothicButton>
-        </div>
+          {/* Right decorative diamond wing */}
+          <div aria-hidden="true" className="hidden lg:flex items-center flex-1 max-w-[92px] ml-3 opacity-85">
+            <span className="w-2 h-2 rotate-45 border border-[#E6C57A] bg-[#160F0B] mr-1.5 shrink-0" />
+            <div className="h-[1px] flex-1 bg-gradient-to-l from-transparent to-[#C8A464]" />
+          </div>
+        </nav>
 
-        {/* Starting Form Selector (P01-P05 + P00) */}
-        <div className="border-t border-[#292430] pt-4 max-w-xl">
-          <div className="text-[13px] text-[#E8DEC8] mb-2">
-            主控：<span className="text-[#F3DFB6] font-semibold">沉铁持剑者（Ironweight Swordbearer）</span> · 初始形态
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            {(['pact', 'demon', 'half_demon', 'sacred', 'wolf', 'human'] as PowerForm[]).map((f) => {
-              const active = selectedStartForm === f;
-              return (
-                <button
-                  key={f}
-                  type="button"
-                  onClick={() => setSelectedStartForm(f)}
-                  className={`px-2.5 py-2 text-[13px] text-left border transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-[#211c27] border-[#d97706] text-[#fef3c7]'
-                      : 'bg-[#110f15]/85 border-[#292430] text-[#E8DEC8] hover:border-[#8C6D46]'
-                  }`}
-                >
-                  <div className="font-semibold truncate" style={{ color: active ? FORM_META[f].accentColor : undefined }}>
-                    {FORM_META[f].name}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-          <div className="mt-1.5 text-[12.5px] text-[#E8DEC8] leading-snug">
-            <span className="font-semibold" style={{ color: FORM_META[selectedStartForm].accentColor }}>
-              {FORM_META[selectedStartForm].tagline}
-            </span>
-            <span className="text-[#E8DEC8]/85"> · {FORM_META[selectedStartForm].ruleTitle}</span>
-          </div>
-          <div className="text-[13px] text-[#E8DEC8] mt-3 mb-2">出征初始武器（非战斗时可按 1-3 切换武器）</div>
-          <div className="grid grid-cols-3 gap-2">
-            {WEAPON_ORDER.map((w) => {
-              const info = WEAPON_META[w];
-              const active = selectedStartWeapon === w;
-              return (
-                <button
-                  key={w}
-                  type="button"
-                  onClick={() => setSelectedStartWeapon(w)}
-                  title={`${info.tagline} · ${info.passive}`}
-                  className={`px-2.5 py-2 text-[13px] text-left border transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-[#211c27] border-[#d97706] text-[#fef3c7]'
-                      : 'bg-[#110f15]/85 border-[#292430] text-[#E8DEC8] hover:border-[#8C6D46]'
-                  }`}
-                >
-                  <div className="font-semibold truncate" style={{ color: active ? info.color : undefined }}>
-                    [{info.hotkey}] {info.name}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-          <div className="mt-1.5 text-[12.5px] text-[#E8DEC8]/90 leading-snug">
-            {WEAPON_META[selectedStartWeapon].passive}
-          </div>
+        {/* Quiet Bottom Key Hint Strip */}
+        <div className="hidden md:block text-[12px] text-[#E2D4B8]/76 font-mono-num tracking-wide drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
+          <span className="text-[#F0C878] font-semibold">WASD</span> 移动 ·{' '}
+          <span className="text-[#F0C878] font-semibold">1-3</span> 切换武器 ·{' '}
+          <span className="text-[#F0C878] font-semibold">R</span> 切换形态 ·{' '}
+          <span className="text-[#F0C878] font-semibold">V</span> 魔魂解放 ·{' '}
+          <span className="text-[#F0C878] font-semibold">Space</span> 闪避 ·{' '}
+          <span className="text-[#F0C878] font-semibold">E / F</span> 交互
         </div>
       </div>
 
-      {/* Single Bright Control-Hint Line (debug F3 lives inside Settings) */}
-      <div className="inline-block w-fit px-3 py-1.5 bg-[#0c0a10]/80 border border-[#2d2638] text-[13px] text-[#E8DEC8] font-mono-num tracking-wide">
-        <span className="text-[#fbbf24] font-semibold">WASD</span> 移动 · <span className="text-[#fbbf24] font-semibold">鼠标</span> 瞄准 · <span className="text-[#fbbf24] font-semibold">左键/J</span> 连击(长按巨镰旋风) · <span className="text-[#fbbf24] font-semibold">1-3</span> 切换武器（非战斗时） · <span className="text-[#fbbf24] font-semibold">右键/Q</span> 重击 · <span className="text-[#fbbf24] font-semibold">E</span> 突进斩 · <span className="text-[#fbbf24] font-semibold">R</span> 切换形态 · <span className="text-[#fbbf24] font-semibold">V</span> 魔魂解放 · <span className="text-[#fbbf24] font-semibold">Space</span> 闪避 · <span className="text-[#fbbf24] font-semibold">F</span> 交互
-      </div>
+      {/* Floating Gothic Build Picker Modal (Starting Form P00-P05 & Weapon 沉铁剑/猩红双爪/深渊巨镰) */}
+      {showBuildPicker && (
+        <div
+          className="fixed inset-0 z-30 flex items-center justify-center bg-black/72 p-4 backdrop-blur-[2px]"
+          onClick={() => setShowBuildPicker(false)}
+        >
+          <div
+            className="w-full max-w-[440px] p-5 bg-[#0F0B0D]/95 border border-[#B08A50]/90 rounded-[3px] shadow-[0_24px_56px_rgba(0,0,0,0.92),inset_0_0_26px_rgba(0,0,0,0.75)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-[#8C6D46]/45">
+              <span className="font-serif font-bold text-[17px] text-[#F3DFB6] tracking-wider">
+                出征形态与武器
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowBuildPicker(false)}
+                className="text-xs font-serif text-[#E8DEC8] hover:text-[#FFF3D6] cursor-pointer"
+              >
+                [Esc] 关闭
+              </button>
+            </div>
 
-      {/* Walkable Dark Abyssal Camp Scene (opened exclusively by 营地整备与设置) */}
+            <div className="text-[13px] text-[#E8DEC8] mb-2">
+              主控：<span className="text-[#F3DFB6] font-semibold">沉铁持剑者</span> · 初始形态
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {(['pact', 'demon', 'half_demon', 'sacred', 'wolf', 'human'] as PowerForm[]).map((f) => {
+                const active = selectedStartForm === f;
+                return (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setSelectedStartForm(f)}
+                    className={`px-2.5 py-2 text-[13px] text-left border transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#261B16] border-[#E6A94E] text-[#FFF3D6]'
+                        : 'bg-[#140F11]/88 border-[#4A3828] text-[#E8DEC8] hover:border-[#9C7A4C]'
+                    }`}
+                  >
+                    <div
+                      className="font-semibold truncate"
+                      style={{ color: active ? FORM_META[f].accentColor : undefined }}
+                    >
+                      {FORM_META[f].name}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mt-2 text-[12.5px] text-[#E8DEC8]/90 leading-snug">
+              <span className="font-semibold" style={{ color: FORM_META[selectedStartForm].accentColor }}>
+                {FORM_META[selectedStartForm].tagline}
+              </span>
+              <span> · {FORM_META[selectedStartForm].ruleTitle}</span>
+            </div>
+
+            <div className="text-[13px] text-[#E8DEC8] mt-4 mb-2">
+              初始武器（非战斗时按 1-3 切换）
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {WEAPON_ORDER.map((w) => {
+                const info = WEAPON_META[w];
+                const active = selectedStartWeapon === w;
+                return (
+                  <button
+                    key={w}
+                    type="button"
+                    onClick={() => setSelectedStartWeapon(w)}
+                    title={`${info.tagline} · ${info.passive}`}
+                    className={`px-2 py-2 text-[13px] text-center border transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#261B16] border-[#E6A94E] text-[#FFF3D6]'
+                        : 'bg-[#140F11]/88 border-[#4A3828] text-[#E8DEC8] hover:border-[#9C7A4C]'
+                    }`}
+                  >
+                    <div className="font-semibold truncate" style={{ color: active ? info.color : undefined }}>
+                      [{info.hotkey}] {info.name}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mt-2 text-[12.5px] text-[#E8DEC8]/85 leading-snug">
+              {WEAPON_META[selectedStartWeapon].passive}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Walkable 「余烬圣所 · 主营地」 Scene */}
       {showCampScene && (
         <CampGreyboxScene
           meta={meta}
           form={selectedStartForm}
           weapon={selectedStartWeapon}
-          paused={isSingleStationMode}
+          paused={activeSubScene !== null || activeModal !== null || showPactAltarOverlay}
           onInteractStation={handleCampStationInteract}
-          onExitToTitle={() => {
-            setSingleStation(null);
-            setShowCampScene(false);
-          }}
+          onExitToTitle={exitSanctuaryToTitle}
         />
       )}
 
-      {/* Camp Meta-Progression, Blacksmith Anvil Workbench, Grimoire & Accessibility Modal */}
-      {(showCamp || isSingleStationMode) && (
+      {/* Dedicated Full-Screen Sub-Scene: 「三源祭坛殿堂」 Dark Gothic Semi-Circular Shrine */}
+      {activeSubScene === 'altar' && (
+        <TriOriginShrineScene
+          meta={meta}
+          paused={shrineOriginModal !== null}
+          onSelectOrigin={(origin) => setShrineOriginModal(origin)}
+          onReturnToSanctuary={closeSubSceneToSanctuary}
+        />
+      )}
+
+      {/* Single-Origin Exclusive Talent Tree Modal inside the Shrine Hall (closing keeps player in the hall) */}
+      {activeSubScene === 'altar' && shrineOriginModal !== null && (
+        <div
+          data-camp-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-3 sm:p-4 overflow-y-auto overflow-x-hidden backdrop-blur-[2px]"
+        >
+          <GothicPanel
+            className="w-full max-w-5xl max-h-[92vh] overflow-y-auto overflow-x-hidden"
+            innerClassName="p-5 md:p-6 min-w-0"
+            cornerSize="lg"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-4 border-b border-[#8C6D46]/40">
+              <div className="min-w-0">
+                <GothicHeading as="h2" className="text-xl sm:text-2xl">
+                  {shrineOriginModal === 'divine'
+                    ? '神圣誓约 · 圣辉天赋树'
+                    : shrineOriginModal === 'demon'
+                      ? '恶魔契约 · 血色天赋树'
+                      : '兽王传承 · 荒古天赋树'}
+                </GothicHeading>
+                <p className="text-[13.5px] text-[#E8DEC8] mt-1 font-mono-num">
+                  {shrineOriginModal === 'divine'
+                    ? `圣辉结晶：${meta.celestialCrystals ?? 0}`
+                    : shrineOriginModal === 'demon'
+                      ? `恶魔余烬：${meta.embers}`
+                      : `荒古兽魂：${meta.primalSouls ?? 0}`}
+                </p>
+              </div>
+              <GothicButton
+                variant="iron"
+                onClick={() => {
+                  soundEngine.playUiClick();
+                  setShrineOriginModal(null);
+                }}
+                className="px-4 py-1.5 text-[13px] font-serif"
+              >
+                [Esc] 返回祭坛殿堂
+              </GothicButton>
+            </div>
+            <TriOriginAltarPanel
+              meta={meta}
+              lockedOrigin={shrineOriginModal}
+              onUnlockNode={onUnlockAltarNode}
+              onToggleActive={onToggleAltarNodeActive}
+              onSavePreset={onSaveAltarPreset}
+              onApplyPreset={onApplyAltarPreset}
+              onClearActive={onClearAltarActive}
+              onResetOrigin={onResetAltarOrigin}
+              onSwitchToPacts={() => {
+                setShrineOriginModal(null);
+                setActiveSubScene(null);
+                setActiveModal('pact');
+              }}
+            />
+          </GothicPanel>
+        </div>
+      )}
+
+      {/* Dedicated Full-Screen Sub-Scene: 「铁砧工坊」 */}
+      {activeSubScene === 'anvil' && (
+        <div
+          data-camp-modal="true"
+          className="fixed inset-0 z-40 flex flex-col overflow-y-auto overflow-x-hidden dd-woodgrain-bg"
+        >
+          {/* Fixed Prominent Top Bar with [Esc] 返回余烬圣所 */}
+          <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 px-5 sm:px-8 py-4 border-b border-[#8C6D46]/45 bg-[#120D0C]/92 backdrop-blur-[3px]">
+            <div className="min-w-0">
+              <GothicHeading as="h2" className="text-xl sm:text-2xl">
+                {singleStationMeta.anvil.title}
+              </GothicHeading>
+              <p className="text-[13.5px] text-[#E8DEC8] mt-0.5 font-mono-num">
+                {singleStationMeta.anvil.subtitle}
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <GothicButton
+                variant="gold"
+                onClick={() => handleCampStationInteract('anvil')}
+                className="px-3 py-1.5 text-[13px] font-serif font-semibold"
+              >
+                铁砧工坊
+              </GothicButton>
+              <GothicButton
+                variant="iron"
+                onClick={() => handleCampStationInteract('altar')}
+                className="px-3 py-1.5 text-[13px] font-serif font-semibold"
+              >
+                三源祭坛殿堂
+              </GothicButton>
+              <GothicButton
+                variant="blood"
+                onClick={closeSubSceneToSanctuary}
+                className="px-4 py-1.5 text-[13px] font-serif font-bold tracking-wide"
+              >
+                [Esc] 返回余烬圣所
+              </GothicButton>
+            </div>
+          </div>
+
+          <div className="flex-1 w-full max-w-[1260px] mx-auto p-4 sm:p-6">
+            <AnvilWorkshopPanel
+              meta={meta}
+              allGearList={allGearList}
+              selectedEntry={selectedEntry}
+              pendingReforge={pendingReforge}
+              salvageProgress={salvageProgress}
+              anvilSparkKey={anvilSparkKey}
+              onSelectGear={(gearId) => setSelectedGearId(gearId)}
+              onEquipGear={onEquipGear}
+              onUnequipSlot={onUnequipSlot}
+              onRollBaseReforge={onRollBaseReforge}
+              onApplyBaseReforge={onApplyBaseReforge}
+              onSetPendingReforge={setPendingReforge}
+              onTemperGear={onTemperGear}
+              onTriggerSpark={() => setAnvilSparkKey((k) => k + 1)}
+              onStartHoldSalvage={startHoldSalvage}
+              onCancelHoldSalvage={cancelHoldSalvage}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* In-Place Sanctuary Modals: 铁匠莫尔 / 深渊契约 / 成就魔典 / 怪物图鉴 / 强化与设置 */}
+      {activeModal !== null && (
         <div
           data-camp-modal="true"
           className="fixed inset-0 z-40 flex items-center justify-center bg-black/84 p-3 sm:p-4 overflow-y-auto overflow-x-hidden backdrop-blur-[2px]"
         >
           <GothicPanel
-            className={`w-full ${
-              activeModalSection === 'anvil'
-                ? 'max-w-[1220px] dd-woodgrain-bg'
-                : isSingleStationMode
-                  ? singleStationMeta[activeModalSection].maxWidth
-                  : 'max-w-5xl'
-            } max-h-[93vh] overflow-y-auto overflow-x-hidden`}
+            className={`w-full ${singleStationMeta[activeModal].maxWidth} max-h-[93vh] overflow-y-auto overflow-x-hidden`}
             innerClassName="p-5 md:p-6 min-w-0"
-            accent={isSingleStationMode ? singleStationMeta[activeModalSection].accent : undefined}
+            accent={singleStationMeta[activeModal].accent}
             cornerSize="lg"
           >
-            <div className="flex items-center justify-between pb-4 mb-4 border-b border-[#8C6D46]/40">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-4 border-b border-[#8C6D46]/40">
               <div className="min-w-0">
                 <GothicHeading as="h2" className="text-xl sm:text-2xl">
-                  {isSingleStationMode
-                    ? singleStationMeta[activeModalSection].title
-                    : '灰烬营地 · 铁砧重铸与魔典藏室'}
+                  {singleStationMeta[activeModal].title}
                 </GothicHeading>
                 <p className="text-[13.5px] text-[#E8DEC8] mt-1 font-mono-num">
-                  {isSingleStationMode ? (
-                    singleStationMeta[activeModalSection].subtitle
-                  ) : (
-                    <>
-                      恶魔余烬：<span className="text-[#fef3c7] font-semibold">{meta.souls}</span>
-                      <span className="mx-2 text-[#8C6D46]">·</span>
-                      血坛余烬：<span className="text-[#ff8a8a] font-semibold">{meta.embers}</span>
-                      <span className="mx-2 text-[#8C6D46]">·</span>
-                      仓库魔器：{meta.stash.length} 件
-                    </>
-                  )}
+                  {singleStationMeta[activeModal].subtitle}
                 </p>
               </div>
-              <GothicButton
-                variant="iron"
-                onClick={() => { soundEngine.playUiClick(); closeCamp(); }}
-                className="px-4 py-1.5 text-[13px] font-serif shrink-0"
-              >
-                返回
-              </GothicButton>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <GothicButton
+                  variant="iron"
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    closeActiveModal();
+                  }}
+                  className="px-4 py-1.5 text-[13px] font-serif shrink-0"
+                >
+                  [Esc] 返回
+                </GothicButton>
+              </div>
             </div>
 
-            {/* Reactive Camp NPC Branching Dialogue Panel (clean parchment inset) */}
-            {(!isSingleStationMode || activeModalSection === 'blacksmith') && (
+            {/* Reactive Camp NPC Branching Dialogue Panel */}
+            {activeModal === 'blacksmith' && (
               <div className="mb-4 px-4 py-3 gothic-stone-slot border border-[#8C6D46]/45 rounded-[3px]">
               <div className="flex items-center justify-between gap-2">
                 <div className="text-sm font-serif font-bold text-[#e5c58e] tracking-wide">
@@ -643,110 +968,24 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </div>
             )}
 
-            {/* Tab Switcher (only shown in full Camp card mode) */}
-            {!isSingleStationMode && (
-            <div className="flex flex-wrap items-center gap-2 mb-5 border-b border-[#8C6D46]/30 pb-3">
-              <GothicButton
-                variant={campTab === 'loadout' ? 'gold' : 'iron'}
-                onClick={() => { soundEngine.playUiClick(); setCampTab('loadout'); }}
-                className="px-4 py-1.5 text-xs font-serif font-semibold"
-              >
-                铁砧工坊 · 配装与淬火
-              </GothicButton>
-              <GothicButton
-                variant={campTab === 'skills' ? 'gold' : 'iron'}
-                onClick={() => { soundEngine.playUiClick(); setCampTab('skills'); }}
-                className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-serif font-semibold"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-[#D8B86B]" />
-                <span>三源祭坛 · 45节点</span>
-                <span className="text-[10px] font-mono-num text-[#fde68a]">
-                  {totalAltarActivePts}/{maxAltarActivePts}
-                </span>
-              </GothicButton>
-              <GothicButton
-                variant={campTab === 'forge' ? 'gold' : 'iron'}
-                onClick={() => { soundEngine.playUiClick(); setCampTab('forge'); }}
-                className="px-4 py-1.5 text-xs font-serif font-semibold"
-              >
-                强化与设置
-              </GothicButton>
-              <GothicButton
-                variant={campTab === 'achievements' ? 'gold' : 'iron'}
-                onClick={() => { soundEngine.playUiClick(); setCampTab('achievements'); }}
-                className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-serif font-semibold"
-              >
-                <Trophy className="w-3.5 h-3.5 text-[#fbbf24]" />
-                <span>成就魔典</span>
-                {unclaimedAchCount > 0 && (
-                  <span className="px-1.5 py-0.2 bg-[#E62E2E] text-white text-[10px] font-mono-num font-bold rounded-[2px]">
-                    {unclaimedAchCount}
-                  </span>
-                )}
-              </GothicButton>
-              <GothicButton
-                variant={campTab === 'bestiary' ? 'gold' : 'iron'}
-                onClick={() => { soundEngine.playUiClick(); setCampTab('bestiary'); }}
-                className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-serif font-semibold"
-              >
-                <BookOpen className="w-3.5 h-3.5 text-[#93c5fd]" />
-                <span>怪物掉落图鉴</span>
-                <span className="text-[10px] font-mono-num text-[#d6ccb8]">
-                  {discoveredBestiaryCount}/{BESTIARY_DEFS.length}
-                </span>
-              </GothicButton>
-            </div>
-            )}
-
-            {activeModalSection === 'blacksmith' ? null : activeModalSection === 'pact' ? (
+            {activeModal === 'blacksmith' ? null : activeModal === 'pact' ? (
               <AbyssPactPanel
                 meta={meta}
                 onToggleAbyssPact={onToggleAbyssPact}
-                onSwitchToSkills={() => setSingleStation('altar')}
+                onSwitchToSkills={() => {
+                  soundEngine.playUiClick();
+                  setShowPactAltarOverlay(true);
+                }}
                 onStartWithPact={() => {
-                  setSingleStation(null);
-                  setShowCampScene(false);
-                  onStartRun(selectedStartForm, selectedStartWeapon);
+                  runWithFade(() => {
+                    setShowPactAltarOverlay(false);
+                    setActiveModal(null);
+                    setShowCampScene(false);
+                    onStartRun(selectedStartForm, selectedStartWeapon);
+                  });
                 }}
               />
-            ) : activeModalSection === 'altar' ? (
-              <TriOriginAltarPanel
-                meta={meta}
-                onUnlockNode={onUnlockAltarNode}
-                onToggleActive={onToggleAltarNodeActive}
-                onSavePreset={onSaveAltarPreset}
-                onApplyPreset={onApplyAltarPreset}
-                onClearActive={onClearAltarActive}
-                onResetOrigin={onResetAltarOrigin}
-                onSwitchToPacts={() => {
-                  if (isSingleStationMode) {
-                    setSingleStation('pact');
-                  } else {
-                    setShowCamp(false);
-                    setShowAbyssPact(true);
-                  }
-                }}
-              />
-            ) : activeModalSection === 'anvil' ? (
-              <AnvilWorkshopPanel
-                meta={meta}
-                allGearList={allGearList}
-                selectedEntry={selectedEntry}
-                pendingReforge={pendingReforge}
-                salvageProgress={salvageProgress}
-                anvilSparkKey={anvilSparkKey}
-                onSelectGear={(gearId) => setSelectedGearId(gearId)}
-                onEquipGear={onEquipGear}
-                onUnequipSlot={onUnequipSlot}
-                onRollBaseReforge={onRollBaseReforge}
-                onApplyBaseReforge={onApplyBaseReforge}
-                onSetPendingReforge={setPendingReforge}
-                onTemperGear={onTemperGear}
-                onTriggerSpark={() => setAnvilSparkKey((k) => k + 1)}
-                onStartHoldSalvage={startHoldSalvage}
-                onCancelHoldSalvage={cancelHoldSalvage}
-              />
-            ) : activeModalSection === 'achievements' ? (
+            ) : activeModal === 'achievements' ? (
               (() => {
                 const categoryMeta: Record<'all' | AchievementCategory, string> = {
                   all: '全部',
@@ -949,7 +1188,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   />
                 );
               })()
-            ) : activeModalSection === 'bestiary' ? (
+            ) : activeModal === 'bestiary' ? (
               (() => {
                 const tierLabel: Record<'normal' | 'elite' | 'boss', string> = {
                   normal: '普通',
@@ -1271,54 +1510,153 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </div>
       )}
 
-      {/* 深渊契约（热度难度系统 0~11 级）Modal */}
-      {showAbyssPact && (
+      {/* Standalone Stacked Tri-Origin Skill Tree Modal opened from inside 深渊契约 */}
+      {showPactAltarOverlay && (
         <div
           data-camp-modal="true"
-          className="fixed inset-0 z-30 flex items-center justify-center bg-black/84 p-4 overflow-y-auto overflow-x-hidden backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-4 overflow-y-auto overflow-x-hidden backdrop-blur-[2px]"
         >
           <GothicPanel
-            className="w-full max-w-3xl max-h-[92vh] overflow-y-auto overflow-x-hidden"
+            className="w-full max-w-5xl max-h-[92vh] overflow-y-auto overflow-x-hidden"
             innerClassName="p-5 md:p-6 min-w-0"
-            accent="flame"
             cornerSize="lg"
           >
             <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-4 border-b border-[#8C6D46]/40">
               <div className="min-w-0">
-                <GothicHeading as="h2" className="text-2xl flex items-center gap-2">
-                  深渊契约 · 热度难度
+                <GothicHeading as="h2" className="text-2xl">
+                  三源天赋树
                 </GothicHeading>
-                <p className="text-[13.5px] text-[#E8DEC8] mt-1">
-                  自由勾选高难度词缀，每提升 1 级深渊深度，恶魔余烬获取 +15%，并大幅抬高遗物初始基础属性保底下限。
+                <p className="text-[13.5px] text-[#E8DEC8] mt-1 font-mono-num">
+                  圣辉结晶 {meta.celestialCrystals ?? 0} · 血坛余烬 {meta.embers} · 荒古兽魂 {meta.primalSouls ?? 0}
                 </p>
               </div>
               <GothicButton
                 variant="iron"
                 onClick={() => {
                   soundEngine.playUiClick();
-                  setShowAbyssPact(false);
+                  setShowPactAltarOverlay(false);
                 }}
-                className="px-4 py-1.5 text-xs font-serif"
+                className="px-4 py-1.5 text-[13px] font-serif"
               >
-                返回
+                [Esc] 返回深渊契约
               </GothicButton>
             </div>
-
-            <AbyssPactPanel
+            <TriOriginAltarPanel
               meta={meta}
-              onToggleAbyssPact={onToggleAbyssPact}
-              onSwitchToSkills={() => {
-                setShowAbyssPact(false);
-                openCamp('skills');
-              }}
-              onStartWithPact={() => {
-                setShowAbyssPact(false);
-                onStartRun(selectedStartForm, selectedStartWeapon);
-              }}
+              onUnlockNode={onUnlockAltarNode}
+              onToggleActive={onToggleAltarNodeActive}
+              onSavePreset={onSaveAltarPreset}
+              onApplyPreset={onApplyAltarPreset}
+              onClearActive={onClearAltarActive}
+              onResetOrigin={onResetAltarOrigin}
+              onSwitchToPacts={() => setShowPactAltarOverlay(false)}
             />
           </GothicPanel>
         </div>
       )}
+
+      {/* Title Screen Standalone Game Settings Modal */}
+      {showTitleSettings && (
+        <div
+          data-camp-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-4 backdrop-blur-[2px]"
+        >
+          <GothicPanel className="w-full max-w-xl" innerClassName="p-5 sm:p-6" cornerSize="lg">
+            <div className="flex items-center justify-between pb-3.5 mb-4 border-b border-[#8C6D46]/45">
+              <GothicHeading as="h2" className="text-2xl">
+                游戏设置
+              </GothicHeading>
+              <GothicButton
+                variant="iron"
+                onClick={() => {
+                  soundEngine.playUiClick();
+                  setShowTitleSettings(false);
+                }}
+                className="px-4 py-1.5 text-[13px] font-serif"
+              >
+                [Esc] 返回
+              </GothicButton>
+            </div>
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={() => onUpdateSettings({ muted: !settings.muted })}
+                className="gothic-stone-slot w-full flex items-center justify-between px-4 py-3 border border-[#8C6D46]/55 rounded-[3px] text-[14px] font-serif text-[#F3DFB6] hover:border-[#E5C58E] cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  {settings.muted ? <VolumeX className="w-4 h-4 text-[#E34A45]" /> : <Volume2 className="w-4 h-4 text-[#E5C58E]" />}
+                  <span>音频输出</span>
+                </span>
+                <span className="font-mono-num text-[#E8DEC8]">{settings.muted ? '已静音' : '开启'}</span>
+              </button>
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <GothicButton
+                  variant={settings.hitstopEnabled ? 'gold' : 'iron'}
+                  onClick={() => onUpdateSettings({ hitstopEnabled: !settings.hitstopEnabled })}
+                  className="px-3 py-2.5 text-[13px] font-serif"
+                >
+                  打击停顿：{settings.hitstopEnabled ? '开启' : '关闭'}
+                </GothicButton>
+                <GothicButton
+                  variant={settings.reduceFlash ? 'gold' : 'iron'}
+                  onClick={() => onUpdateSettings({ reduceFlash: !settings.reduceFlash })}
+                  className="px-3 py-2.5 text-[13px] font-serif"
+                >
+                  减弱闪白：{settings.reduceFlash ? '开启' : '关闭'}
+                </GothicButton>
+                <GothicButton
+                  variant={settings.reduceShake ? 'gold' : 'iron'}
+                  onClick={() => onUpdateSettings({ reduceShake: !settings.reduceShake })}
+                  className="px-3 py-2.5 text-[13px] font-serif"
+                >
+                  减弱震动：{settings.reduceShake ? '开启' : '关闭'}
+                </GothicButton>
+                <GothicButton
+                  variant={settings.hitboxDebug ? 'blood' : 'iron'}
+                  onClick={() => onUpdateSettings({ hitboxDebug: !settings.hitboxDebug })}
+                  className="px-3 py-2.5 text-[13px] font-serif"
+                >
+                  判定框：{settings.hitboxDebug ? '开启' : '关闭'}
+                </GothicButton>
+              </div>
+            </div>
+          </GothicPanel>
+        </div>
+      )}
+
+      {/* Web-Friendly Graceful Exit Farewell Modal */}
+      {showExitModal && (
+        <div
+          data-camp-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/88 p-4 backdrop-blur-[3px]"
+        >
+          <GothicPanel className="w-full max-w-md text-center" innerClassName="p-7 sm:p-8" cornerSize="lg">
+            <GothicHeading as="h2" className="text-2xl sm:text-3xl mb-3">
+              深渊静候你的归来
+            </GothicHeading>
+            <p className="text-[14.5px] text-[#E8DEC8] leading-relaxed mb-6">
+              余烬已在圣所悄然封存，随时可重燃火炬、再启噬魔征程。
+            </p>
+            <GothicButton
+              variant="gold"
+              onClick={() => {
+                soundEngine.playUiClick();
+                setShowExitModal(false);
+              }}
+              className="px-7 py-2.5 text-[15px] font-serif font-bold tracking-wider"
+            >
+              返回主界面
+            </GothicButton>
+          </GothicPanel>
+        </div>
+      )}
+
+      {/* 0.25s Seamless Black-Fade Scene Transition Curtain */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-[100] bg-black transition-opacity duration-250 ease-in-out"
+        style={{ opacity: fadeOpacity }}
+      />
     </div>
   );
 };

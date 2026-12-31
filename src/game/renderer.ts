@@ -1,4 +1,5 @@
-import { ARENA_BOUNDS, DUNGEON_ROOMS, ELEMENT_INFO, LOGICAL_HEIGHT, LOGICAL_WIDTH, RARITY_META } from './data';
+import { ARENA_BOUNDS, DUNGEON_ROOMS, ELEMENT_INFO, LOGICAL_HEIGHT, LOGICAL_WIDTH } from './data';
+import { getGearRaritySpec } from './rarityConfig';
 import { GameEngine } from './engine';
 import { drawHeroFootprint, drawIronweightHero } from './heroSprite';
 import { CritFlashEffect, EnemyEntity, FloatingText, LootDrop, PowerForm, TelegraphZone, WeaponType } from './types';
@@ -2865,33 +2866,85 @@ function drawLootDrops(ctx: CanvasRenderingContext2D, drops: LootDrop[], time: n
       ctx.fillRect(d.x - 0.9, drawY - 2.3, 1.8, 4.6);
       ctx.fillRect(d.x - 2.3, drawY - 0.9, 4.6, 1.8);
     } else if (d.kind === 'gear' && d.gear) {
-      const meta = RARITY_META[d.gear.rarity];
-      const beamH = d.gear.rarity === 'cursed' ? 68 : d.gear.rarity === 'epic' ? 58 : d.gear.rarity === 'rare' ? 46 : 32;
-      const pulse = 0.72 + Math.sin(time * 5 + d.bobPhase) * 0.2;
+      const spec = getGearRaritySpec(d.gear.rarity);
+      const { dropVfx } = spec;
+      const pulse = 0.74 + Math.sin(time * 5 + d.bobPhase) * 0.22;
 
-      // Vertical Diablo-style loot pillar beam
-      const beamGrad = ctx.createLinearGradient(d.x, d.y, d.x, d.y - beamH);
-      beamGrad.addColorStop(0, hexToRgba(meta.color, 0.52 * pulse));
-      beamGrad.addColorStop(0.55, hexToRgba(meta.glow, 0.2 * pulse));
-      beamGrad.addColorStop(1, hexToRgba(meta.glow, 0));
-      ctx.fillStyle = beamGrad;
-      ctx.fillRect(d.x - 5, d.y - beamH, 10, beamH);
+      if (dropVfx.hasBeam) {
+        const beamH = dropVfx.beamHeight;
+        // Outer beam pillar
+        const beamGrad = ctx.createLinearGradient(d.x, d.y, d.x, d.y - beamH);
+        beamGrad.addColorStop(0, hexToRgba(spec.color, 0.56 * pulse));
+        beamGrad.addColorStop(0.55, hexToRgba(spec.borderColor, 0.24 * pulse));
+        beamGrad.addColorStop(1, hexToRgba(spec.borderColor, 0));
+        ctx.fillStyle = beamGrad;
+        ctx.fillRect(d.x - (dropVfx.hasDualLayerBeam ? 7 : 5), d.y - beamH, dropVfx.hasDualLayerBeam ? 14 : 10, beamH);
 
-      // Core thin shaft
-      const shaftGrad = ctx.createLinearGradient(d.x, d.y, d.x, d.y - beamH * 0.85);
-      shaftGrad.addColorStop(0, hexToRgba('#ffffff', 0.65 * pulse));
-      shaftGrad.addColorStop(1, hexToRgba(meta.color, 0));
-      ctx.fillStyle = shaftGrad;
-      ctx.fillRect(d.x - 1, d.y - beamH * 0.85, 2, beamH * 0.85);
+        // Dual-layer molten-gold inner beam for MYTHIC drops
+        if (dropVfx.hasDualLayerBeam) {
+          const goldGrad = ctx.createLinearGradient(d.x, d.y, d.x, d.y - beamH * 0.94);
+          goldGrad.addColorStop(0, hexToRgba(spec.borderColor, 0.62 * pulse));
+          goldGrad.addColorStop(0.6, hexToRgba(spec.borderColor, 0.22 * pulse));
+          goldGrad.addColorStop(1, hexToRgba(spec.borderColor, 0));
+          ctx.fillStyle = goldGrad;
+          ctx.fillRect(d.x - 3, d.y - beamH * 0.94, 6, beamH * 0.94);
+        }
 
-      // Ground halo ring
-      ctx.strokeStyle = hexToRgba(meta.color, 0.65 * pulse);
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.ellipse(d.x, d.y + 1, 10, 4.2, 0, 0, Math.PI * 2);
-      ctx.stroke();
+        // Crisp core white shaft
+        const shaftGrad = ctx.createLinearGradient(d.x, d.y, d.x, d.y - beamH * 0.85);
+        shaftGrad.addColorStop(0, hexToRgba('#ffffff', 0.72 * pulse));
+        shaftGrad.addColorStop(1, hexToRgba(spec.color, 0));
+        ctx.fillStyle = shaftGrad;
+        ctx.fillRect(d.x - 1, d.y - beamH * 0.85, 2, beamH * 0.85);
+      } else {
+        // Subtle ground gleam for beamless tiers (COMMON / UNCOMMON)
+        ctx.fillStyle = hexToRgba(spec.color, 0.28 * pulse);
+        ctx.beginPath();
+        ctx.ellipse(d.x, d.y + 1, 7, 3, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
-      // Glowing floating diamond relic icon
+      // Ground halo / rune ring for EPIC / LEGENDARY / MYTHIC
+      if (dropVfx.hasGroundRuneRing) {
+        ctx.strokeStyle = hexToRgba(spec.borderColor, 0.78 * pulse);
+        ctx.lineWidth = dropVfx.hasDualLayerBeam ? 1.8 : 1.3;
+        ctx.beginPath();
+        ctx.ellipse(d.x, d.y + 1, 13.5, 5.4, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = hexToRgba(spec.color, 0.55 * pulse);
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.ellipse(d.x, d.y + 1, 17, 6.8, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else if (dropVfx.hasBeam) {
+        ctx.strokeStyle = hexToRgba(spec.color, 0.65 * pulse);
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.ellipse(d.x, d.y + 1, 10, 4.2, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Floating orbiting gold rune diamonds for MYTHIC drops
+      if (dropVfx.hasFloatingRunes) {
+        for (let r = 0; r < 3; r++) {
+          const ang = time * 2.6 + (r * Math.PI * 2) / 3;
+          const rx = d.x + Math.cos(ang) * 11;
+          const ry = drawY - 12 + Math.sin(ang * 2) * 3.5;
+          ctx.fillStyle = spec.borderColor;
+          ctx.beginPath();
+          ctx.moveTo(rx, ry - 2.6);
+          ctx.lineTo(rx + 2, ry);
+          ctx.lineTo(rx, ry + 2.6);
+          ctx.lineTo(rx - 2, ry);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+
+      // Glowing floating diamond relic icon (MYTHIC uses #FFD700 outer rim + #FF2A4B core)
       ctx.fillStyle = '#0c0a09';
       ctx.beginPath();
       ctx.moveTo(d.x, drawY - 7);
@@ -2900,11 +2953,11 @@ function drawLootDrops(ctx: CanvasRenderingContext2D, drops: LootDrop[], time: n
       ctx.lineTo(d.x - 6, drawY);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = meta.color;
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = dropVfx.hasDualLayerBeam ? spec.borderColor : spec.color;
+      ctx.lineWidth = 1.6;
       ctx.stroke();
 
-      ctx.fillStyle = meta.color;
+      ctx.fillStyle = spec.color;
       ctx.beginPath();
       ctx.moveTo(d.x, drawY - 3.6);
       ctx.lineTo(d.x + 3.1, drawY);
